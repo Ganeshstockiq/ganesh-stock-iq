@@ -1106,7 +1106,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-07.114';
+const APP_VERSION = '2026-12-07.115';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2098,7 +2098,11 @@ function ageingStatus(product, mfd, thOver){
     // Never let the override end up BELOW the category's own Critical cutoff
     // (t.ageing) — that would invert the tiers and make "Ageing" literally
     // unreachable (pct would hit the Critical check first, every time).
+    const hadNormalBand = Number(t.fresh) > Number(t.normal);
     t = Object.assign({}, t, {normal: Math.max(ageingPct, t.ageing)});
+    // No separate Normal band in use -> everything above the Ageing cutoff is Fresh (otherwise a product
+    // override such as Ageing=70d on a 180d life would leave a stray "Normal" slice between it and 70%).
+    if(!hadNormalBand) t.fresh = t.normal;
   }
   const base = {pct, remaining, age, life, thresholds:t, ageingOverrideDays};
   if(remaining <= 0) return Object.assign({label:'Expired', cls:'expired'}, base);
