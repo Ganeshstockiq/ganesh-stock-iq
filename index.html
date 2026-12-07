@@ -994,7 +994,7 @@ function seedMasters(){
   ];
   const categorySelfLife = {ATTA:120,MAIDA:150,SOOJI:150,SATTU:180,BESAN:150,DALIA:180,SPICES:365,SNACKS:120,INSTANT:180,MILLET:150,PAPAD:270,OTHERS:270,'M.BESAN':150};
   const categories = CATS.concat(['M.BESAN']);
-  const thresholds = { fresh:70, normal:40, ageing:20, critical:10 }; // % of shelf life remaining — global default
+  const thresholds = { fresh:70, normal:70, ageing:50, critical:30 }; // % of shelf life remaining — global default
   const categoryThresholds = {}; // optional per-category overrides of the above; empty = every category inherits the global default
   const adminUsers = [
     {userId:'admin', name:'Administrator', password:'admin123', status:'Active'},
@@ -1028,6 +1028,9 @@ function normalizeMasters(m){
   }
   if(!m.categories || !m.categories.length) m.categories = Object.keys(m.categorySelfLife||{}).length ? Object.keys(m.categorySelfLife) : CATS.slice();
   if(!m.categoryThresholds) m.categoryThresholds = {};
+  // Ageing bands (shelf life left): Near Expiry <=30%, Critical 30-50%, Ageing 50-70%, Fresh >70%; "Normal" band unused.
+  // Stores still holding the OLD built-in default (70/40/20/10) are moved to the new bands; custom values are kept.
+  { const t = m.thresholds; if(!t || (Number(t.fresh)===70 && Number(t.normal)===40 && Number(t.ageing)===20 && Number(t.critical)===10)) m.thresholds = { fresh:70, normal:70, ageing:50, critical:30 }; }
   // A header row pasted back into CNF_Master as if it were data shows up as a
   // CNF literally named "name" with code "code" (visible as a "name · code"
   // chip). Products and categories already had this guard; CNFs didn't.
@@ -1103,7 +1106,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-11-13.112';
+const APP_VERSION = '2026-12-07.114';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2070,14 +2073,14 @@ function ageDays(mfd){
   const d = (new Date(todayISO()) - new Date(mfd)) / 86400000;
   return Math.max(0, Math.round(d));
 }
-function ageingStatus(product, mfd){
+function ageingStatus(product, mfd, thOver){
   if(!product) return {label:'Unknown', cls:'normal', age:null, life:null, remaining:null}; // same defensive fallback as selfLifeFor, for the same reason
   if(!mfd) return {label:'No MFD', cls:'normal'};
   const life = selfLifeFor(product);
   const age = ageDays(mfd);
   const remaining = life - age;
   const pct = (remaining/life)*100;
-  let t = (state.masters.categoryThresholds && state.masters.categoryThresholds[product.category]) || state.masters.thresholds;
+  let t = thOver || (state.masters.categoryThresholds && state.masters.categoryThresholds[product.category]) || state.masters.thresholds;
   // A product-specific Ageing override — expressed in DAYS SINCE MFD (age),
   // not days remaining: e.g. Ageing=30 means "once this product is more
   // than 30 days old, flag it as Ageing" — confirmed directly against the
@@ -7389,6 +7392,17 @@ const EML_COLS = [
 const EML_STATUSES = [['expired','Expired'],['expiring','Near Expiry'],['critical','Critical'],['ageing','Ageing'],['normal','Normal'],['fresh','Fresh']];
 // Which Ageing Status lines are LISTED in the email table. The status cards always count everything.
 function emailStatuses_(){ return state.emailStatuses || ['expired','expiring','critical','ageing']; }
+// E-mail report bands (shelf life LEFT): Near Expiry <= 30%, Critical 30-50%, Ageing 50-70%, above that Fresh.
+// "Normal" is optional: leave its box empty and it is not used; enter e.g. 85 and Normal = 70-85%, Fresh > 85%.
+function emailTh_(){
+  if(!state.emailTh){ const g = state.masters.thresholds || {fresh:70,normal:70,ageing:50,critical:30}; return {critical:g.critical, ageing:g.ageing, normal:g.normal, fresh:g.fresh, hasNormal:Number(g.fresh)>Number(g.normal), global:true}; }
+  const o = state.emailTh || {}, n = v=>{ const x = parseFloat(v); return isFinite(x) ? x : null; };
+  let ne = n(o.ne), cr = n(o.cr), ag = n(o.ag), nm = n(o.nm);
+  if(ne===null||cr===null||ag===null||!(ne>0&&ne<cr&&cr<ag&&ag<100)){ ne=30; cr=50; ag=70; }
+  const hasNormal = nm!==null && nm>ag && nm<100;
+  return {critical:ne, ageing:cr, normal:ag, fresh:hasNormal?nm:ag, hasNormal};
+}
+function emailStatusList_(){ return EML_STATUSES.filter(x=>x[0]!=='normal' || emailTh_().hasNormal); }
 function emailShow_(r){ return emailStatuses_().includes(r.ageStatus.cls); }
 function emailCols_(){
   const sel = state.emailCols || EML_COLS.filter(c=>c.def).map(c=>c.k);
@@ -7402,6 +7416,8 @@ function emailCnfCodes_(){
 }
 function emailRows_(){
   let rows = allCurrentStockRows(emailCnfCodes_());
+  const eth = emailTh_();
+  if(!eth.global) rows = rows.map(r=>Object.assign({}, r, {ageStatus: ageingStatus(r.product, r.item.mfd, eth)}));   // only when bands are changed in the e-mail card
   if(state.misFilters.category!=='ALL') rows = rows.filter(r=>r.product.category===state.misFilters.category);
   if(state.misFilters.status!=='ALL') rows = rows.filter(r=>r.ageStatus.cls===state.misFilters.status);
   return rows;
@@ -7547,8 +7563,14 @@ function EmailReportCard(){
     </div>
     <div style="font-weight:600;font-size:12.5px;margin-top:10px;">Ageing Status to list in the table <span style="font-weight:400;color:var(--ink-soft);">(the status cards at the top always show every status; Fresh and Normal are off by default)</span></div>
     <div id="emlStatusList" style="margin-top:2px;">
-      ${EML_STATUSES.map(([k,l])=>`<label style="${box}"><input type="checkbox" data-emlstat="${k}" ${emailStatuses_().includes(k)?'checked':''}> ${l}</label>`).join('')}
+      ${emailStatusList_().map(([k,l])=>`<label style="${box}"><input type="checkbox" data-emlstat="${k}" ${emailStatuses_().includes(k)?'checked':''}> ${l}</label>`).join('')}
     </div>
+    <div style="font-weight:600;font-size:12.5px;margin-top:10px;">Ageing bands for this e-mail <span style="font-weight:400;color:var(--ink-soft);">(% of shelf life left)</span></div>
+    <div id="emlThBox" style="margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+      ${(()=>{ const o = state.emailTh||{}, e = emailTh_(), f=(id,lab,val,ph)=>`<label style="font-size:12px;display:flex;flex-direction:column;gap:2px;">${lab}<input type="number" min="1" max="99" id="${id}" value="${val}" placeholder="${ph||''}" style="width:96px;"></label>`;
+        return f('emlThNe','Near Expiry up to %',e.critical)+f('emlThCr','Critical up to %',e.ageing)+f('emlThAg','Ageing up to %',e.normal)+f('emlThNm','Normal up to % (optional)',e.hasNormal?e.fresh:'','not used')+`<button class="btn" id="emlThReset" type="button">Reset bands</button>`; })()}
+    </div>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">Defaults follow Admin → Ageing Status Thresholds (30 / 50 / 70). Change them here only for this e-mail. Leave <b>Normal</b> empty to drop it from the report; enter a value above the Ageing limit to bring it back.</div>
     <div class="filters" style="margin-top:8px;">
       <div class="fg"><label>Detail level</label><select id="emlMode">
         <option value="batch">Batch-wise (every MFD line)</option>
@@ -7590,6 +7612,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
   const pillTd = (txt,c)=>`<td bgcolor="${c[0]}" style="${TD}background:${c[0]};color:${c[1]};font-weight:bold;text-align:center;">${E(txt)}</td>`;
   const orderTd = (v,bg)=>{ const c = v<0?'#fadbd8':'#d5f5e3'; return `<td bgcolor="${c}" style="${TD}background:${c};text-align:right;font-weight:bold;">${E(kgf(v))}</td>`; };
   const kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+  const th = emailTh_(), hasN = th.hasNormal;
   const cnt = {expired:0,expiring:0,critical:0,ageing:0,normal:0,fresh:0}, kgBy = {expired:0,expiring:0,critical:0,ageing:0,normal:0,fresh:0}; let totalKg=0;
   const catBy = {all:{}, expired:{}, expiring:{}, critical:{}, ageing:{}, normal:{}, fresh:{}};
   const byCnf = {};
@@ -7611,11 +7634,11 @@ function buildEmailStockHtmlRaw_(rows, mode){
     const cats = Object.entries(catBy.all).sort((x,y)=>y[1]-x[1]).map(e=>e[0]);
     if(!cats.length) return '';
     const cell = (v,bg,bold)=>`<td bgcolor="${bg}" align="right" style="background:${bg};color:#1f2933;padding:4px 10px;border:2px solid #ffffff;font-size:12px;text-align:right;${bold?'font-weight:bold;':''}${F}">${v>0?kg0(v):'<span style="color:#8a96a3;">&ndash;</span>'}</td>`;
-    let r = `<tr><td colspan="8" bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:4px 10px;border:2px solid #ffffff;font-size:11px;font-weight:bold;${F}">Category-wise stock (kg) under each Ageing Status</td></tr>`;
+    let r = `<tr><td colspan="${hasN?8:7}" bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:4px 10px;border:2px solid #ffffff;font-size:11px;font-weight:bold;${F}">Category-wise stock (kg) under each Ageing Status</td></tr>`;
     cats.forEach(c=>{
       r += `<tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:4px 10px;border:2px solid #ffffff;font-size:12px;font-weight:bold;text-align:left;${F}">${E(c)}</td>`
         + cell(catBy.all[c],'#e5e8ec',true)
-        + ['expired','expiring','critical','ageing','normal','fresh'].map(k=>cell(catBy[k][c]||0,TINT[k])).join('') + `</tr>`;
+        + ['expired','expiring','critical','ageing','normal','fresh'].filter(k=>k!=='normal'||hasN).map(k=>cell(catBy[k][c]||0,TINT[k])).join('') + `</tr>`;
     });
     return r;
   };
@@ -7633,6 +7656,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
       {k:'normal',  name:'Normal',               col:EML_AGE_COL.normal,    big:kg0(kgBy.normal),      unit:'kg', l3:lines(cnt.normal),      rule:`More than ${th.normal}% up to ${th.fresh}% left`},
       {k:'fresh',   name:'Fresh',                col:EML_AGE_COL.fresh,     big:kg0(kgBy.fresh),       unit:'kg', l3:lines(cnt.fresh),       rule:`More than ${th.fresh}% left`},
     ];
+    if(!hasN) cardsDef.splice(cardsDef.findIndex(c=>c.k==='normal'),1);   // Normal card is optional
     const bd = 'border:2px solid #ffffff;';
     const row = fn=>'<tr>'+cardsDef.map(fn).join('')+'</tr>';
     return `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:8px 0;">`
@@ -7642,7 +7666,6 @@ function buildEmailStockHtmlRaw_(rows, mode){
       + row(c=>`<td bgcolor="${c.col[0]}" align="center" style="background:${c.col[0]};color:${c.col[1]};${bd}padding:3px 6px;text-align:center;font-size:10px;${F}">${c.rule}</td>`)
       + `</table>`;
   };
-  const th = state.masters.thresholds || {fresh:70,normal:40,ageing:20,critical:10};
   let h = `<div style="${F}color:#1f2933;background:#ffffff;">`
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;${F}width:100%;"><tr><td bgcolor="#1f3a5f" style="background:#1f3a5f;color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">CNF Stock Report &mdash; ${E(todayISO())} <span style="font-size:11px;font-weight:normal;">(all quantities in kg)</span></td></tr></table>`
     + cardsHtml_()
@@ -8131,6 +8154,10 @@ function bindEmailReport_(){
   colBoxes().forEach(x=>x.onchange = ()=>{ state.emailCols = colBoxes().filter(y=>y.checked).map(y=>y.getAttribute('data-emlcol')); });
   const statBoxes = ()=>Array.from(document.querySelectorAll('[data-emlstat]'));
   statBoxes().forEach(x=>x.onchange = ()=>{ state.emailStatuses = statBoxes().filter(y=>y.checked).map(y=>y.getAttribute('data-emlstat')); });
+  const thIds = {ne:'emlThNe', cr:'emlThCr', ag:'emlThAg', nm:'emlThNm'};
+  const syncTh = ()=>{ state.emailTh = {}; Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); state.emailTh[k] = el ? el.value : ''; }); };
+  Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); if(el) el.onchange = ()=>{ syncTh(); const e = emailTh_(); if(msg) msg.textContent = 'Bands: Near Expiry ≤'+e.critical+'% · Critical '+e.critical+'–'+e.ageing+'% · Ageing '+e.ageing+'–'+e.normal+'%'+(e.hasNormal?' · Normal '+e.normal+'–'+e.fresh+'%':'')+' · Fresh >'+e.fresh+'%.'; if(typeof render==='function') render(); }; });
+  const thRst = document.getElementById('emlThReset'); if(thRst) thRst.onclick = ()=>{ state.emailTh = null; if(typeof render==='function') render(); };
   const rst = document.getElementById('emlColReset');
   if(rst) rst.onclick = ()=>{ state.emailCols = null; colBoxes().forEach(x=>{ x.checked = !!EML_COLS.find(c=>c.k===x.getAttribute('data-emlcol')).def; }); };
   b.onclick = async ()=>{
