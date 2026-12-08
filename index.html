@@ -994,7 +994,7 @@ function seedMasters(){
   ];
   const categorySelfLife = {ATTA:120,MAIDA:150,SOOJI:150,SATTU:180,BESAN:150,DALIA:180,SPICES:365,SNACKS:120,INSTANT:180,MILLET:150,PAPAD:270,OTHERS:270,'M.BESAN':150};
   const categories = CATS.concat(['M.BESAN']);
-  const thresholds = { fresh:70, normal:70, ageing:50, critical:30 }; // % of shelf life remaining — global default
+  const thresholds = { fresh:70, normal:70, ageing:60, critical:40 }; // % of shelf life remaining — global default
   const categoryThresholds = {}; // optional per-category overrides of the above; empty = every category inherits the global default
   const adminUsers = [
     {userId:'admin', name:'Administrator', password:'admin123', status:'Active'},
@@ -1028,9 +1028,10 @@ function normalizeMasters(m){
   }
   if(!m.categories || !m.categories.length) m.categories = Object.keys(m.categorySelfLife||{}).length ? Object.keys(m.categorySelfLife) : CATS.slice();
   if(!m.categoryThresholds) m.categoryThresholds = {};
-  // Ageing bands (shelf life left): Near Expiry <=30%, Critical 30-50%, Ageing 50-70%, Fresh >70%; "Normal" band unused.
+  // Ageing bands (shelf life left): Near Expiry <=40%, Critical 40-60%, Ageing (from product Ageing days) up to 70%, Fresh above; "Normal" band unused.
   // Stores still holding the OLD built-in default (70/40/20/10) are moved to the new bands; custom values are kept.
-  { const t = m.thresholds; if(!t || (Number(t.fresh)===70 && Number(t.normal)===40 && Number(t.ageing)===20 && Number(t.critical)===10)) m.thresholds = { fresh:70, normal:70, ageing:50, critical:30 }; }
+  { const t = m.thresholds, is = (f,n,a,c)=> t && Number(t.fresh)===f && Number(t.normal)===n && Number(t.ageing)===a && Number(t.critical)===c;
+    if(!t || is(70,40,20,10) || is(70,70,50,30)) m.thresholds = { fresh:70, normal:70, ageing:60, critical:40 }; }
   // A header row pasted back into CNF_Master as if it were data shows up as a
   // CNF literally named "name" with code "code" (visible as a "name · code"
   // chip). Products and categories already had this guard; CNFs didn't.
@@ -1106,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-07.115';
+const APP_VERSION = '2026-12-08.117';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2099,6 +2100,7 @@ function ageingStatus(product, mfd, thOver){
     // (t.ageing) — that would invert the tiers and make "Ageing" literally
     // unreachable (pct would hit the Critical check first, every time).
     const hadNormalBand = Number(t.fresh) > Number(t.normal);
+    // The product's Ageing DAYS decide where Ageing starts (never below the Critical cutoff).
     t = Object.assign({}, t, {normal: Math.max(ageingPct, t.ageing)});
     // No separate Normal band in use -> everything above the Ageing cutoff is Fresh (otherwise a product
     // override such as Ageing=70d on a 180d life would leave a stray "Normal" slice between it and 70%).
@@ -7399,10 +7401,10 @@ function emailStatuses_(){ return state.emailStatuses || ['expired','expiring','
 // E-mail report bands (shelf life LEFT): Near Expiry <= 30%, Critical 30-50%, Ageing 50-70%, above that Fresh.
 // "Normal" is optional: leave its box empty and it is not used; enter e.g. 85 and Normal = 70-85%, Fresh > 85%.
 function emailTh_(){
-  if(!state.emailTh){ const g = state.masters.thresholds || {fresh:70,normal:70,ageing:50,critical:30}; return {critical:g.critical, ageing:g.ageing, normal:g.normal, fresh:g.fresh, hasNormal:Number(g.fresh)>Number(g.normal), global:true}; }
+  if(!state.emailTh){ const g = state.masters.thresholds || {fresh:70,normal:70,ageing:60,critical:40}; return {critical:g.critical, ageing:g.ageing, normal:g.normal, fresh:g.fresh, hasNormal:Number(g.fresh)>Number(g.normal), global:true}; }
   const o = state.emailTh || {}, n = v=>{ const x = parseFloat(v); return isFinite(x) ? x : null; };
   let ne = n(o.ne), cr = n(o.cr), ag = n(o.ag), nm = n(o.nm);
-  if(ne===null||cr===null||ag===null||!(ne>0&&ne<cr&&cr<ag&&ag<100)){ ne=30; cr=50; ag=70; }
+  if(ne===null||cr===null||ag===null||!(ne>0&&ne<cr&&cr<ag&&ag<100)){ ne=40; cr=60; ag=70; }
   const hasNormal = nm!==null && nm>ag && nm<100;
   return {critical:ne, ageing:cr, normal:ag, fresh:hasNormal?nm:ag, hasNormal};
 }
@@ -7574,7 +7576,7 @@ function EmailReportCard(){
       ${(()=>{ const o = state.emailTh||{}, e = emailTh_(), f=(id,lab,val,ph)=>`<label style="font-size:12px;display:flex;flex-direction:column;gap:2px;">${lab}<input type="number" min="1" max="99" id="${id}" value="${val}" placeholder="${ph||''}" style="width:96px;"></label>`;
         return f('emlThNe','Near Expiry up to %',e.critical)+f('emlThCr','Critical up to %',e.ageing)+f('emlThAg','Ageing up to %',e.normal)+f('emlThNm','Normal up to % (optional)',e.hasNormal?e.fresh:'','not used')+`<button class="btn" id="emlThReset" type="button">Reset bands</button>`; })()}
     </div>
-    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">Defaults follow Admin → Ageing Status Thresholds (30 / 50 / 70). Change them here only for this e-mail. Leave <b>Normal</b> empty to drop it from the report; enter a value above the Ageing limit to bring it back.</div>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">Defaults follow Admin → Ageing Status Thresholds (40 / 60 / 70). Change them here only for this e-mail. Leave <b>Normal</b> empty to drop it from the report; enter a value above the Ageing limit to bring it back.</div>
     <div class="filters" style="margin-top:8px;">
       <div class="fg"><label>Detail level</label><select id="emlMode">
         <option value="batch">Batch-wise (every MFD line)</option>
