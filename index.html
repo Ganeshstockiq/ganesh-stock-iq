@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.129';
+const APP_VERSION = '2026-12-09.131';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7830,6 +7830,7 @@ function SalesRegCard_(){
       ${r.stats?`Effect on current reports: <b>${Math.round(r.stats.kg).toLocaleString('en-IN')} kg</b> deducted from <b>${r.stats.lines}</b> stock line(s) across <b>${r.stats.cnfCount}</b> CNF(s); <b>${r.stats.sold}</b> line(s) fully billed out (hidden).${r.stats.noStock>0.5?` Billing above submitted stock (no stock line to deduct from): ${Math.round(r.stats.noStock).toLocaleString('en-IN')} kg.`:''}`:''}
       <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:8px;">
         <div class="fg"><label>Count invoices</label><select id="srMode"><option value="time"${sel('time',r.mode)}>After the submission time (recommended)</option><option value="after"${sel('after',r.mode)}>After the stock date (next day onwards)</option><option value="onOrAfter"${sel('onOrAfter',r.mode)}>From the stock date (same day included)</option></select></div>
+        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srSummary" ${r.includeSummary?'checked':''} style="width:auto;margin:0;"> Also include the "Billing Summary" sheet in downloaded Excel files (off by default)</label></div>
         <div class="fg"><label>Use in reports</label><select id="srApply"><option value="1"${sel('1',r.apply?'1':'0')}>Yes — show estimated stock after billing</option><option value="0"${sel('0',r.apply?'1':'0')}>No — show submitted stock</option></select></div>
       </div></div>`:''}
   </div>`;
@@ -7849,6 +7850,7 @@ function bindSalesReg_(){
       render();
     }catch(e){ msg.textContent=String((e&&e.message)||e); }
   };
+  const sm=document.getElementById('srSummary'); if(sm) sm.onchange = ()=>{ state.salesReg.includeSummary = sm.checked; };
   const clr=document.getElementById('srClear'); if(clr) clr.onclick = ()=>{ state.salesReg=null; render(); };
   const md=document.getElementById('srMode'); if(md) md.onchange = ()=>{ state.salesReg.mode=md.value; allCurrentStockRows('ALL'); render(); };
   const ap=document.getElementById('srApply'); if(ap) ap.onchange = ()=>{ state.salesReg.apply = ap.value==='1'; allCurrentStockRows('ALL'); render(); };
@@ -7869,11 +7871,11 @@ function srAnalysis_(){
     if(sub) rptItems_(sub).forEach(it=>{ const k = normalizeMaterialCode(it.code); stock[k] = (stock[k]||0) + (Number(it.kgQty)||0); });
     let inv = 0, total = 0, after = 0, before = 0, ded = 0, nos = 0;
     Object.keys(reg.lines).filter(k=>k.startsWith(code+'||')).forEach(k=>{
-      const item = k.split('||')[1]; let a = 0, b = 0; const ids = [];
+      const item = k.split('||')[1]; let a = 0, b = 0; const ids = [], dts = [];
       reg.lines[k].forEach(l=>{
         inv++; total += l.kg;
         const ok = !sub ? true : ((reg.mode==='time' && l.ts && isFinite(subTs)) ? l.ts > subTs : (reg.mode==='onOrAfter' ? l.date >= sd : l.date > sd));
-        if(ok){ a += l.kg; if(l.inv && !ids.includes(l.inv)) ids.push(l.inv); } else b += l.kg;
+        if(ok){ a += l.kg; if(l.inv && !ids.includes(l.inv)) ids.push(l.inv); if(!dts.includes(l.date)) dts.push(l.date); } else b += l.kg;
       });
       after += a; before += b;
       const have = stock[item] || 0, d = Math.min(Math.max(a,0), have), n = a - d;
@@ -7882,7 +7884,8 @@ function srAnalysis_(){
         const p = (state.masters.products||[]).find(x=>normalizeMaterialCode(x.code)===item);
         unmatched.push([cnf?cnf.name:'(CNF code '+code+')', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
           !sub ? 'CNF has not submitted any stock' : have<=0 ? 'CNF did not show this product in its stock' : 'CNF stock was less than the billing',
-          ids.length>5 ? ids.slice(0,5).join(', ')+' +'+(ids.length-5)+' more' : ids.join(', ')]);
+          ids.length>5 ? ids.slice(0,5).join(', ')+' +'+(ids.length-5)+' more' : ids.join(', '),
+          dts.sort().map(fmtD).join(', ')]);
       }
     });
     const r2 = n=>Math.round(n*100)/100;
@@ -7897,14 +7900,15 @@ function billingSheets_(){
   const a = srAnalysis_(); if(!a) return [];
   const modeTxt = reg.mode==='time' ? 'invoices after the submission time' : reg.mode==='onOrAfter' ? 'invoices from the stock date' : 'invoices after the stock date';
   const sub = `${reg.fileName} · invoices ${fmtD(reg.minD)} to ${fmtD(reg.maxD)} · counting ${modeTxt}`;
-  return [
+  const all = [
     {name:'Billing Summary', title:'Billing Summary — one line per CNF', subtitle:sub,
      headers:['CNF Name','Stock Submitted On','Billed After Submission (kg)','Reduced from Stock (kg)','Could Not Reduce (kg)','What it means'],
      widths:[30,22,16,16,16,62], wrapCols:[5], rows:a.out},
     {name:'Billing Not Matched', title:'Billing Not Matched — billing that could not be reduced from stock', subtitle:sub,
-     headers:['CNF Name','Product Code','Product Name','Billed (kg)','Stock Shown by CNF (kg)','Could Not Reduce (kg)','Why','Invoice No.'],
-     widths:[30,12,40,12,16,16,40,30], wrapCols:[6,7], rows:a.unmatched.length ? a.unmatched : [['All billing was reduced from stock','','','','','','','']]},
+     headers:['CNF Name','Product Code','Product Name','Billed (kg)','Stock Shown by CNF (kg)','Could Not Reduce (kg)','Why','Invoice No.','Invoice Date'],
+     widths:[30,12,40,12,16,16,40,30,22], wrapCols:[6,7,8], rows:a.unmatched.length ? a.unmatched : [['All billing was reduced from stock','','','','','','','','']]},
   ];
+  return reg.includeSummary ? all : all.filter(x=>x.name!=='Billing Summary');
 }
 function corrNotesHtml_(rows, F){
   const E = excelEsc_, notes = corrNotesFor_(rows);
