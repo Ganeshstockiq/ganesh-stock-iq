@@ -408,9 +408,9 @@ main{flex:1;}
 .badge.fresh{background:var(--green-bg);color:var(--green);}
 .badge.normal{background:#eef1e4;color:#6b7a4a;}
 .badge.ageing{background:var(--amber-bg);color:var(--amber);}
-.badge.critical{background:var(--orange-bg);color:var(--orange);}
+.badge.critical{background:#8b1a1a;color:#ffffff;}
 .badge.expiring{background:var(--red-bg);color:var(--red);}
-.badge.expired{background:#3a1f19;color:#e7a08e;}
+.badge.expired{background:#3b0d0d;color:#f0b4a8;}
 .badge.ok{background:var(--green-bg);color:var(--green);}
 .badge.low{background:var(--red-bg);color:var(--red);}
 .badge.unknown{background:#eee7d4;color:#8a7d54;}
@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-08.117';
+const APP_VERSION = '2026-12-09.118';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -1828,7 +1828,7 @@ function buildDetailedReportRows(sub){
     ...Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,kg])=>[c, kf(kg)]),
     ['',''],
     ['AGEING BREAKDOWN (line count)',''],
-    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(x=>byStatus[x]).map(x=>[x, byStatus[x]]),
+    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(x=>byStatus[x]).map(x=>[ageSummaryName_(x), byStatus[x]]),
     ...Object.keys(byStatus).filter(x=>!['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].includes(x)).map(x=>[x, byStatus[x]]),
   ];
   const SEV = ['Expired','Near Expiry','Critical','Ageing','Normal','Fresh'];
@@ -2136,9 +2136,13 @@ function ageingStatusReason(status){
 }
 // The single combined cell for the Status column — label plus its reason,
 // one phrase, one column.
+// "Critical" is shown to people as "Ageing" (dark red); the internal label stays 'Critical' for counting/colour.
+const ageShown_ = lab => lab==='Critical' ? 'Ageing' : lab;
+const ageSummaryName_ = lab => lab==='Critical' ? 'Ageing (Dark Red)' : lab;   // where Ageing and dark-red Ageing sit side by side
 function ageingStatusCell(status){
   const reason = ageingStatusReason(status);
-  return reason ? `${status.label} — ${reason}` : status.label;
+  const shown = status.cls==='critical' ? 'Ageing\u200b' : status.label;   // invisible marker keeps the dark-red colour in Excel
+  return reason ? `${shown} — ${reason}` : shown;
 }
 
 // Shared "act on this now" ranking used by both the CNF Dashboard (own
@@ -2188,7 +2192,7 @@ function AttentionPanel(attention, totalFlagged, opts){
     <div class="attn-head">⚠ Needs Attention <span class="num">${totalFlagged}</span> <span class="attn-sub">near expiry, ageing &amp; slow-moving, worst first</span></div>
     ${attention.map(a=>`<div class="attn-row attn-${a.status.cls}" ${opts.clickable?`data-attn="${a.code}|${a.mfd||''}"`:''}>
       <div class="an"><b>${a.name}</b><div class="am">${a.code} · ${a.kgQty.toFixed(1)}kg · MFD ${fmtD(a.mfd)||'—'} · ${a.status.age}d old${opts.showCnf&&a.cnfName?` · ${a.cnfName}`:''}${a.slowMoving?' · <span style="color:var(--orange);">Slow Moving</span>':''}</div></div>
-      <span class="badge ${a.status.cls}">${a.status.label}</span>
+      <span class="badge ${a.status.cls}">${ageShown_(a.status.label)}</span>
     </div>`).join('')}
   </div>`;
 }
@@ -5239,9 +5243,13 @@ function downloadCsvFile(filename, text){
    date+timestamp — because a report is only trustworthy if you can tell
    at a glance exactly when it was pulled, and by whom. */
 const AGEING_STATUS_COLORS = {
-  'Expired':      {bg:'#7b241c', fg:'#ffffff'},
-  'Near Expiry':  {bg:'#c0392b', fg:'#ffffff'},
-  'Critical':     {bg:'#e67e22', fg:'#2b1400'},
+  'Expired':      {bg:'#3b0d0d', fg:'#ffffff'},
+  'Near Expiry':  {bg:'#d63c32', fg:'#ffffff'},
+  'Critical':     {bg:'#8b1a1a', fg:'#ffffff'},
+  // "Critical" is SHOWN as the word "Ageing" (familiar to the team) but in dark red; these keys let the Excel
+  // colouring (matches on the start of the cell text) tell dark-red Ageing from yellow Ageing. Keep before 'Ageing'.
+  'Ageing\u200b':  {bg:'#8b1a1a', fg:'#ffffff'},
+  'Ageing (Dark Red)': {bg:'#8b1a1a', fg:'#ffffff'},
   'Ageing':       {bg:'#f0c419', fg:'#3a2c00'},
   'Normal':       {bg:'#2874a6', fg:'#ffffff'},
   'Fresh':        {bg:'#1e8449', fg:'#ffffff'},
@@ -6015,9 +6023,9 @@ function MisOverview(){
   const statusCounts = {fresh:0,normal:0,ageing:0,critical:0,expiring:0,expired:0};
   rows.forEach(r=>statusCounts[r.ageStatus.cls]=(statusCounts[r.ageStatus.cls]||0)+1);
   const maxStatus = Math.max(1,...Object.values(statusCounts));
-  const statusColor = {fresh:'var(--green)',normal:'#6b7a4a',ageing:'var(--amber)',critical:'var(--orange)',expiring:'var(--red)',expired:'var(--red)'};
-  const donutColors = {fresh:'#27ae60',normal:'#5dade2',ageing:'#f0c419',critical:'#e67e22',expiring:'#c0392b',expired:'#7b241c'};
-  const statusLabels = {fresh:'Fresh',normal:'Normal',ageing:'Ageing',critical:'Critical',expiring:'Near Expiry',expired:'Expired'};
+  const statusColor = {fresh:'var(--green)',normal:'#6b7a4a',ageing:'var(--amber)',critical:'#8b1a1a',expiring:'var(--red)',expired:'#3b0d0d'};
+  const donutColors = {fresh:'#27ae60',normal:'#5dade2',ageing:'#f0c419',critical:'#8b1a1a',expiring:'#d63c32',expired:'#3b0d0d'};
+  const statusLabels = {fresh:'Fresh',normal:'Normal',ageing:'Ageing',critical:'Ageing (Dark Red)',expiring:'Near Expiry',expired:'Expired'};
 
   return `
   <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -6042,7 +6050,7 @@ function MisOverview(){
     </button>
     <button class="kpi-card-v2" data-kpi="ageing" style="--kpi-accent:${critical?'var(--orange)':'var(--green)'};--kpi-accent-bg:${critical?'#fdf0e4':'var(--green-bg,#e7f5ec)'};">
       <div class="kpi-icon">⏳</div>
-      <div class="kpi-label">Ageing / Critical Lines</div>
+      <div class="kpi-label">Ageing Lines (incl. Dark Red)</div>
       <div class="kpi-value ${critical?'o':'g'}" data-countup="${critical}">0</div>
       <div class="kpi-hint">click for breakdown ›</div>
     </button>
@@ -6139,7 +6147,7 @@ function MisStockTable(){
         <td class="mono">${hasSap?r.item.sapQtyKg.toFixed(1):'—'}</td>
         <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `<span style="color:var(--red);font-size:11.5px;">${r.item.varianceReason||'(no reason given)'}</span>`}</td>
         <td class="mono dt">${fmtD(r.item.mfd)||'—'}</td><td class="mono">${r.ageStatus.age??'—'}</td>
-        <td><span class="badge ${r.ageStatus.cls}">${r.ageStatus.label}</span></td>
+        <td><span class="badge ${r.ageStatus.cls}">${ageShown_(r.ageStatus.label)}</span></td>
         <td><span class="badge ${safetyBadgeClass(r.safetyStatus)}">${safetyStatusLabel(r.safetyStatus)}</span></td>
       </tr>`;
       }).join('') || `<tr><td colspan="14" style="text-align:center;padding:24px;">No rows match current filters.</td></tr>`}
@@ -6159,7 +6167,7 @@ function MisFifo(){
         <td class="mono">${i+1}</td><td class="mono"><b>${r.cnf.code}</b></td><td>${r.cnf.name}</td><td class="mono"><b>${r.product.code}</b></td><td>${r.product.name}</td><td class="mono dt">${fmtD(r.item.mfd)}</td>
         <td class="mono">${r.ageStatus.age}</td><td class="mono">${r.ageStatus.life}d</td>
         <td class="mono" style="color:${r.ageStatus.remaining<0?'var(--red)':'inherit'}">${r.ageStatus.remaining}d</td>
-        <td class="mono">${r.item.kgQty.toFixed(1)}</td><td><span class="badge ${r.ageStatus.cls}">${r.ageStatus.label}</span></td>
+        <td class="mono">${r.item.kgQty.toFixed(1)}</td><td><span class="badge ${r.ageStatus.cls}">${ageShown_(r.ageStatus.label)}</span></td>
       </tr>`).join('') || `<tr><td colspan="11" style="text-align:center;padding:24px;">No batches with MFD in current filters.</td></tr>`}
       </tbody>
     </table></div>
@@ -6175,7 +6183,7 @@ function MisAgeing(){
       <thead><tr><th>Status</th><th class="mono">Lines</th><th class="mono">Total kg</th><th>Sample Products (Code · Name)</th></tr></thead>
       <tbody>
       ${Object.entries(groups).sort((a,b)=>b[1].length-a[1].length).map(([label,rs])=>`
-        <tr data-statusbar="${rs[0].ageStatus.cls}"><td><span class="badge ${rs[0].ageStatus.cls}">${label}</span></td><td class="mono">${rs.length}</td>
+        <tr data-statusbar="${rs[0].ageStatus.cls}"><td><span class="badge ${rs[0].ageStatus.cls}">${ageShown_(label)}</span></td><td class="mono">${rs.length}</td>
         <td class="mono">${rs.reduce((s,r)=>s+r.item.kgQty,0).toFixed(0)}</td>
         <td class="mono">${[...new Set(rs.map(r=>r.product.code+' · '+r.product.name))].slice(0,3).join(', ')}${rs.length>3?'…':''}</td></tr>
       `).join('') || `<tr><td colspan="4" style="text-align:center;padding:24px;">No data.</td></tr>`}
@@ -6254,7 +6262,7 @@ function StockLineDetailModal(subId, itemIdx){
     <div class="drow"><span>Stock Age</span><b>${ageStatus.age ?? '—'} days</b></div>
     <div class="drow"><span>Self-Life</span><b>${ageStatus.life ?? selfLifeFor(product)} days</b></div>
     <div class="drow"><span>Remaining Shelf Life</span><b style="color:${(ageStatus.remaining??0)<0?'var(--red)':'inherit'}">${ageStatus.remaining ?? '—'} days</b></div>
-    <div class="drow"><span>Status</span><b><span class="badge ${ageStatus.cls}">${ageStatus.label}</span></b></div>
+    <div class="drow"><span>Status</span><b><span class="badge ${ageStatus.cls}">${ageShown_(ageStatus.label)}</span></b></div>
 
     <div class="dgrp">Safety Stock</div>
     <div class="drow"><span>Safety Norm</span><b>${safetyStatus==='no-norm' ? `<span style="color:var(--ink-soft);">Not set for this line</span>` : `${safetyNorm} kg${item.safetyStockKg==null?` <span style="color:var(--ink-soft);font-size:11px;">(Product Master default — this submission's file had no Safety Stock figure)</span>`:''}`}</b></div>
@@ -7034,7 +7042,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
   const rank = {'High Risk':0, 'Medium Risk':1, 'Low Risk':2, 'No Submission':3};
   per.sort((a,b)=> rank[a.rating]-rank[b.rating] || b.atRiskKg-a.atRiskKg || (b.cs.High-a.cs.High) || String(a.st.code).localeCompare(String(b.st.code),undefined,{numeric:true}));
 
-  const headers = ['Risk Rating','CNF Name','CNF Code','Submissions in Period','Last Submission','Days Since Last','Products Held','Total Stock (kg)','Expired (kg)','Near Expiry (kg)','Critical (kg)','Ageing (kg)','Normal / Fresh (kg)','No MFD (kg)','At-Risk % (Expired+Near Expiry+Critical)','Lines Below Safety','Compared Products','High Flags','Medium Flags','Low Flags','Main Comparison Issues','Why this rating','Action Required'];
+  const headers = ['Risk Rating','CNF Name','CNF Code','Submissions in Period','Last Submission','Days Since Last','Products Held','Total Stock (kg)','Expired (kg)','Near Expiry (kg)','Ageing Dark Red (kg)','Ageing (kg)','Normal / Fresh (kg)','No MFD (kg)','At-Risk % (Expired+Near Expiry+Critical)','Lines Below Safety','Compared Products','High Flags','Medium Flags','Low Flags','Main Comparison Issues','Why this rating','Action Required'];
   const rows = per.map(x=>[x.rating, x.st.name, x.st.code, x.st.nSubs, x.st.lastDate||'—', x.st.daysSince, x.st.products.size, kg1(x.st.total), kg1(x.st.kg.expired), kg1(x.st.kg.expiring), kg1(x.st.kg.critical), kg1(x.st.kg.ageing), kg1(x.st.kg.ok), kg1(x.st.kg.nomfd), x.st.total>0 ? Number(x.atRiskPct.toFixed(1)) : '', x.st.belowSafety, x.pairs, x.cs.High, x.cs.Medium, x.cs.Low, x.topTypes||'—', x.why.join('; ')||'—', x.action]);
   const sum = i => per.reduce((t,x)=>t+(Number(rows[per.indexOf(x)][i])||0),0);
   const totTotal = sum(7), totRisk = sum(8)+sum(9)+sum(10);
@@ -7044,7 +7052,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
     if(ri===lastIdx) return {bg:'#e8e0cc', fg:'#1c1712', bold:true};
     const h = headers[ci];
     if(h==='Expired (kg)' && val>0) return {bg:'#f8d0cc', fg:'#8a1f11', bold:true};
-    if((h==='Near Expiry (kg)' || h==='Critical (kg)') && val>0) return {bg:'#fde2c4', fg:'#8a4b0a', bold:true};
+    if((h==='Near Expiry (kg)' || h==='Ageing Dark Red (kg)') && val>0) return {bg:'#fde2c4', fg:'#8a4b0a', bold:true};
     if(h==='Ageing (kg)' && val>0) return {bg:'#fff2a8', fg:'#5c3b00'};
     if(h==='High Flags' && val>0) return {bg:'#f8d0cc', fg:'#8a1f11', bold:true};
     if(h==='Medium Flags' && val>0) return {bg:'#fde2c4', fg:'#8a4b0a'};
@@ -7060,7 +7068,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
   const AGE_UI = {expired:AGEING_STATUS_COLORS['Expired'], expiring:AGEING_STATUS_COLORS['Near Expiry'], critical:AGEING_STATUS_COLORS['Critical'], ageing:AGEING_STATUS_COLORS['Ageing']};
   allAged.forEach(a=> agedStyles.push(a.row.map((_,i)=> i===9 ? {bg:AGE_UI[a.cls].bg, fg:AGE_UI[a.cls].fg, bold:true} : null)));
   const agingSheet = {
-    name:'Ageing Detail', title:'Ageing Detail — every product line that is Expired, Near Expiry, Critical or Ageing',
+    name:'Ageing Detail', title:'Ageing Detail — every product line that is Expired, Near Expiry or Ageing',
     subtitle:`Stock as held at the end of ${fromDate===toDate?fromDate:fromDate+' to '+toDate} (each product from its latest submission in the period) · ageing calculated as of ${today} · worst first`,
     headers:['CNF Name','CNF Code','Product Code','Product Name','Category','MFD','Stock Age (d)','Remaining Shelf Life (d)','Stock (kg)','Ageing Status','Action','Submission Date'],
     rows: allAged.map(a=>a.row), styles: agedStyles, widths:[22,10,13,36,16,12,12,14,12,48,16,14], wrapCols:[9],
@@ -7094,24 +7102,24 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
     ['No submission in period', cnt('No Submission')],
     ['Total stock held (kg)', kg1(totTotal)],
     ['Expired (kg)', kg1(sum(8))],
-    ['Near Expiry + Critical (kg)', kg1(sum(9)+sum(10))],
+    ['Near Expiry + Ageing Dark Red (kg)', kg1(sum(9)+sum(10))],
     ['Ageing (kg)', kg1(sum(11))],
-    ['At-risk share of stock', totTotal>0 ? `${(totRisk/totTotal*100).toFixed(1)}%  (Expired + Near Expiry + Critical)` : '—'],
+    ['At-risk share of stock', totTotal>0 ? `${(totRisk/totTotal*100).toFixed(1)}%  (Expired + Near Expiry + Ageing Dark Red)` : '—'],
     ['Comparison flags (High / Medium / Low)', `${rep.sevCount.High} / ${rep.sevCount.Medium} / ${rep.sevCount.Low}   of ${rep.compared} product comparisons`],
     ['',''],
     ['CNFs NEEDING ATTENTION FIRST',''],
     ...(worst.length ? worst.map(x=>[`${x.st.name} (${x.st.code})`, x.why.join('; ')||'—']) : [['None','No CNF/CFA is rated High Risk']]),
     ['',''],
     ['HOW THE RISK RATING IS DECIDED',''],
-    ['High Risk', 'Any expired stock, OR at least one High comparison flag, OR 20% or more of the stock is Expired / Near Expiry / Critical'],
-    ['Medium Risk', 'Any Near Expiry or Critical stock, OR a Medium comparison flag, OR 5% or more of the stock is at risk'],
+    ['High Risk', 'Any expired stock, OR at least one High comparison flag, OR 20% or more of the stock is Expired / Near Expiry / Ageing Dark Red'],
+    ['Medium Risk', 'Any Near Expiry or dark-red Ageing stock, OR a Medium comparison flag, OR 5% or more of the stock is at risk'],
     ['Low Risk', 'None of the above (Ageing stock and Low flags alone do not raise the rating)'],
     ['No Submission', 'Active CNF/CFA that submitted nothing inside the period'],
     ['',''],
     ['SHEETS IN THIS FILE',''],
     ['1  Summary', 'This page'],
     ['2  CNF Summary', 'One row per CNF/CFA: rating, stock, ageing split in kg, comparison flags, why, and the action required'],
-    ['3  Ageing Detail', 'Every Expired / Near Expiry / Critical / Ageing product line, worst first'],
+    ['3  Ageing Detail', 'Every Expired / Near Expiry / Ageing product line, worst first'],
     ['4  Comparison Flags', 'Every product whose MFD or quantity differs unusually from the previous submission'],
   ];
   return {headers, rows, summaryRows, cellStyleFn, extraSheets:[agingSheet, flagSheet], counts:{high:cnt('High Risk'), medium:cnt('Medium Risk'), low:cnt('Low Risk'), none:cnt('No Submission')}, n: per.length, rep};
@@ -7180,7 +7188,7 @@ function buildScAuditReport(sel, allSubs){
     return [fmtD(sb.date), timeOf(sb), a.name, a.id, cnfName(sb.cnfCode), sb.cnfCode, sb.status||'Final', new Set((sb.items||[]).map(i=>i.code)).size, (sb.items||[]).length, kg1(g.total), kg1(g.expired), kg1(g.risk), g.expLines, g.nearLines, sb.id]; });
   const logStyles = logRows.map(r=> r.map((_,i)=> (i===10 && r[10]>0) ? {bg:'#f8d0cc', fg:'#8a1f11', bold:true} : (i===11 && r[11]>0) ? {bg:'#fde2c4', fg:'#8a4b0a'} : null));
   const logSheet = {name:'Audit Log', title:'Audit Log — every stock audit made by a Sales Coordinator',
-    subtitle:`${fmtD(sel.from)} to ${fmtD(sel.to)} · ageing as of ${fmtD(today)} · At-risk = Expired + Near Expiry + Critical`,
+    subtitle:`${fmtD(sel.from)} to ${fmtD(sel.to)} · ageing as of ${fmtD(today)} · At-risk = Expired + Near Expiry + Ageing Dark Red`,
     headers:['Audit Date','Time','SC Name','SC ID','CNF Name','CNF Code','Status','Products','Lines','Stock (kg)','Expired (kg)','At-Risk (kg)','Expired Lines','Near-Expiry / Critical Lines','Submission ID'],
     rows:logRows, styles:logStyles, widths:[12,8,22,10,26,10,9,10,8,12,12,12,10,14,24]};
   // ---- CNF coverage ----
@@ -7279,7 +7287,7 @@ function buildMisPivotSummaryRows(rows){
     ...Object.entries(byCnf).sort((a,b)=>b[1]-a[1]).map(([cnf,kg])=>[cnf, kgFmt(kg)]),
     ['',''],
     ['AGEING BREAKDOWN (line count)',''],
-    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(s=>byStatus[s]).map(s=>[s, byStatus[s]]),
+    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(s=>byStatus[s]).map(s=>[ageSummaryName_(s), byStatus[s]]),
   ];
   return out;
 }
@@ -7356,7 +7364,7 @@ function warnIfStale(fresh){
 /* ---------------- Email-body stock report (light, inline-styled) ----------------
    Active only once the Approved/Pending Orders file is uploaded — Order To Be
    Taken needs it. Always computed in KG: KG − Approved Order (Kg) − Pending Order (Kg). */
-const EML_AGE_COL = {expired:['#7b241c','#ffffff'], expiring:['#c0392b','#ffffff'], critical:['#e67e22','#2b1400'], ageing:['#f0c419','#3a2c00'], normal:['#2874a6','#ffffff'], fresh:['#1e8449','#ffffff']};
+const EML_AGE_COL = {expired:['#3b0d0d','#ffffff'], expiring:['#d63c32','#ffffff'], critical:['#8b1a1a','#ffffff'], ageing:['#f0c419','#3a2c00'], normal:['#2874a6','#ffffff'], fresh:['#1e8449','#ffffff']};
 const EML_SAFE_COL = {low:['#c0392b','#ffffff'], ok:['#1e8449','#ffffff'], 'no-norm':['#bdc3c7','#2c2c2c']};
 function ordersFor_(cnfCode, productCode){
   const o = state.pendingOrdersOverride && state.pendingOrdersOverride.lookup[String(cnfCode).trim()+'||'+normalizeMaterialCode(productCode)];
@@ -7382,7 +7390,7 @@ const EML_COLS = [
   {k:'age',     label:'Stock Age (d)',       def:false, get:r=>r.ageStatus.age??'', center:true},
   {k:'life',    label:'Self-Life (d)',       def:false, get:r=>r.ageStatus.life??'', center:true},
   {k:'left',    label:'Remaining Shelf Life (d)', def:true, get:r=>r.ageStatus.remaining??'', center:true},
-  {k:'ageing',  label:'Ageing Status',       def:true,  get:r=>r.ageStatus.label, pill:r=>EML_AGE_COL[r.ageStatus.cls]},
+  {k:'ageing',  label:'Ageing Status',       def:true,  get:r=>ageShown_(r.ageStatus.label), pill:r=>EML_AGE_COL[r.ageStatus.cls]},
   {k:'action',  label:'Recommended Action',  def:true,  get:r=>recommendedAction(r.ageStatus.cls, r.safetyStatus==='low')},
   {k:'norm',    label:'Safety Stock (kg)',   def:false, get:r=>safetyNormFor(r.item,r.product), num:true},
   {k:'safety',  label:'Safety Status',       def:false, get:r=>safetyStatusLabel(r.safetyStatus), pill:r=>EML_SAFE_COL[r.safetyStatus]||EML_SAFE_COL['no-norm']},
@@ -7395,7 +7403,7 @@ const EML_COLS = [
   {k:'subid',   label:'Submission ID',       def:false, get:r=>r.sub.id},
   {k:'auditby', label:'Audit By',            def:false, get:r=>auditByLabel(r.sub)},
 ];
-const EML_STATUSES = [['expired','Expired'],['expiring','Near Expiry'],['critical','Critical'],['ageing','Ageing'],['normal','Normal'],['fresh','Fresh']];
+const EML_STATUSES = [['expired','Expired'],['expiring','Near Expiry'],['critical','Ageing (Dark Red)'],['ageing','Ageing'],['normal','Normal'],['fresh','Fresh']];
 // Which Ageing Status lines are LISTED in the email table. The status cards always count everything.
 function emailStatuses_(){ return state.emailStatuses || ['expired','expiring','critical','ageing']; }
 // E-mail report bands (shelf life LEFT): Near Expiry <= 30%, Critical 30-50%, Ageing 50-70%, above that Fresh.
@@ -7574,7 +7582,7 @@ function EmailReportCard(){
     <div style="font-weight:600;font-size:12.5px;margin-top:10px;">Ageing bands for this e-mail <span style="font-weight:400;color:var(--ink-soft);">(% of shelf life left)</span></div>
     <div id="emlThBox" style="margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
       ${(()=>{ const o = state.emailTh||{}, e = emailTh_(), f=(id,lab,val,ph)=>`<label style="font-size:12px;display:flex;flex-direction:column;gap:2px;">${lab}<input type="number" min="1" max="99" id="${id}" value="${val}" placeholder="${ph||''}" style="width:96px;"></label>`;
-        return f('emlThNe','Near Expiry up to %',e.critical)+f('emlThCr','Critical up to %',e.ageing)+f('emlThAg','Ageing up to %',e.normal)+f('emlThNm','Normal up to % (optional)',e.hasNormal?e.fresh:'','not used')+`<button class="btn" id="emlThReset" type="button">Reset bands</button>`; })()}
+        return f('emlThNe','Near Expiry up to %',e.critical)+f('emlThCr','Ageing (Dark Red) up to %',e.ageing)+f('emlThAg','Ageing up to %',e.normal)+f('emlThNm','Normal up to % (optional)',e.hasNormal?e.fresh:'','not used')+`<button class="btn" id="emlThReset" type="button">Reset bands</button>`; })()}
     </div>
     <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">Defaults follow Admin → Ageing Status Thresholds (40 / 60 / 70). Change them here only for this e-mail. Leave <b>Normal</b> empty to drop it from the report; enter a value above the Ageing limit to bring it back.</div>
     <div class="filters" style="margin-top:8px;">
@@ -7648,7 +7656,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     });
     return r;
   };
-  const CARD_TINT = {cnfs:'#dde5f0', total:'#e1e6ec', expired:'#f3d3cf', expiring:'#f9d9d5', critical:'#fde3cc', ageing:'#fff3c4', normal:'#d6e8f5', fresh:'#d8f3e3'};
+  const CARD_TINT = {cnfs:'#dde5f0', total:'#e1e6ec', expired:'#f3d3cf', expiring:'#f9d9d5', critical:'#f1cfcf', ageing:'#fff3c4', normal:'#d6e8f5', fresh:'#d8f3e3'};
   // Status cards: a coloured name strip + a light body with the kg figure. Built as FLAT table rows
   // (no nested tables) so every mail client keeps the colours and the layout.
   const cardsHtml_ = ()=>{
@@ -7657,7 +7665,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
       {k:'total',   name:'Total Stock',          col:['#34495e','#ffffff'], big:kg0(totalKg),          unit:'kg', l3:lines(rows.length),     rule:'All quantities in kg'},
       {k:'expired', name:'Expired',              col:EML_AGE_COL.expired,   big:kg0(kgBy.expired),     unit:'kg', l3:lines(cnt.expired),     rule:'0 days or less left'},
       {k:'expiring',name:'Near Expiry',          col:EML_AGE_COL.expiring,  big:kg0(kgBy.expiring),    unit:'kg', l3:lines(cnt.expiring),    rule:`${th.critical}% or less left`},
-      {k:'critical',name:'Critical',             col:EML_AGE_COL.critical,  big:kg0(kgBy.critical),    unit:'kg', l3:lines(cnt.critical),    rule:`More than ${th.critical}% up to ${th.ageing}% left`},
+      {k:'critical',name:'Ageing (Dark Red)',             col:EML_AGE_COL.critical,  big:kg0(kgBy.critical),    unit:'kg', l3:lines(cnt.critical),    rule:`More than ${th.critical}% up to ${th.ageing}% left`},
       {k:'ageing',  name:'Ageing',               col:EML_AGE_COL.ageing,    big:kg0(kgBy.ageing),      unit:'kg', l3:lines(cnt.ageing),      rule:`More than ${th.ageing}% up to ${th.normal}% left`},
       {k:'normal',  name:'Normal',               col:EML_AGE_COL.normal,    big:kg0(kgBy.normal),      unit:'kg', l3:lines(cnt.normal),      rule:`More than ${th.normal}% up to ${th.fresh}% left`},
       {k:'fresh',   name:'Fresh',                col:EML_AGE_COL.fresh,     big:kg0(kgBy.fresh),       unit:'kg', l3:lines(cnt.fresh),       rule:`More than ${th.fresh}% left`},
@@ -7684,7 +7692,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + `</tr></table>`;
   if(mode==='summary'){
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
-      + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Critical','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}</tr>`;
+      + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Ageing (Dark Red)','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}</tr>`;
     groups.forEach((g,i)=>{
       const bg = i%2 ? '#f4f6f8' : '#ffffff';
       const cell = (n,c)=> n>0 ? `<td bgcolor="${c[0]}" style="${TD}background:${c[0]};color:${c[1]};font-weight:bold;text-align:center;">${n}</td>` : `<td bgcolor="${bg}" style="${TD}text-align:center;color:#999;">0</td>`;
@@ -7701,7 +7709,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
   // Per CNF: for each risk status, the categories holding the most kg (top 3, biggest first)
   const fmtKg = v=> v>=10 ? kg0(v) : (Math.round(v*10)/10).toLocaleString('en-IN');
   const riskStrip_ = g=>{
-    const RISK = [['ageing','Ageing'],['expiring','Near Expiry'],['critical','Critical'],['expired','Expired']];
+    const RISK = [['ageing','Ageing'],['expiring','Near Expiry'],['critical','Ageing (Dark Red)'],['expired','Expired']];
     const per = {};
     g.allRows.forEach(r=>{ const k=r.ageStatus.cls; if(!RISK.some(x=>x[0]===k)) return; const o = per[k] || (per[k]={tot:0,cats:{}}); const c = r.product.category||'Other'; o.tot += r.item.kgQty; o.cats[c] = (o.cats[c]||0) + r.item.kgQty; });
     const bd = 'border:2px solid #ffffff;';
@@ -8162,7 +8170,7 @@ function bindEmailReport_(){
   statBoxes().forEach(x=>x.onchange = ()=>{ state.emailStatuses = statBoxes().filter(y=>y.checked).map(y=>y.getAttribute('data-emlstat')); });
   const thIds = {ne:'emlThNe', cr:'emlThCr', ag:'emlThAg', nm:'emlThNm'};
   const syncTh = ()=>{ state.emailTh = {}; Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); state.emailTh[k] = el ? el.value : ''; }); };
-  Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); if(el) el.onchange = ()=>{ syncTh(); const e = emailTh_(); if(msg) msg.textContent = 'Bands: Near Expiry ≤'+e.critical+'% · Critical '+e.critical+'–'+e.ageing+'% · Ageing '+e.ageing+'–'+e.normal+'%'+(e.hasNormal?' · Normal '+e.normal+'–'+e.fresh+'%':'')+' · Fresh >'+e.fresh+'%.'; if(typeof render==='function') render(); }; });
+  Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); if(el) el.onchange = ()=>{ syncTh(); const e = emailTh_(); if(msg) msg.textContent = 'Bands: Near Expiry ≤'+e.critical+'% · Ageing (Dark Red) '+e.critical+'–'+e.ageing+'% · Ageing '+e.ageing+'–'+e.normal+'%'+(e.hasNormal?' · Normal '+e.normal+'–'+e.fresh+'%':'')+' · Fresh >'+e.fresh+'%.'; if(typeof render==='function') render(); }; });
   const thRst = document.getElementById('emlThReset'); if(thRst) thRst.onclick = ()=>{ state.emailTh = null; if(typeof render==='function') render(); };
   const rst = document.getElementById('emlColReset');
   if(rst) rst.onclick = ()=>{ state.emailCols = null; colBoxes().forEach(x=>{ x.checked = !!EML_COLS.find(c=>c.k===x.getAttribute('data-emlcol')).def; }); };
