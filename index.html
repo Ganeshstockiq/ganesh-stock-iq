@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.131';
+const APP_VERSION = '2026-12-09.134';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -5419,6 +5419,20 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
       });
       rr++;
     });
+    if(sh.footer && sh.footer.length){
+      rr++;
+      sh.footer.forEach(f=>{
+        const txt = typeof f==='string' ? f : f.t, head = typeof f!=='string' && f.h;
+        ws.mergeCells(rr,1,rr,sh.headers.length);
+        const c = ws.getCell(rr,1); c.value = txt;
+        c.alignment = {wrapText:true, vertical:'top'};
+        c.font = head ? {bold:true, size:11, color:{argb:BRAND}} : {size:10, color:{argb:'FF333333'}};
+        if(head) c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFF3E6CF'}};
+        const tw = sh.widths.reduce((a,b)=>a+b,0);
+        ws.getRow(rr).height = head ? 18 : Math.max(15, Math.ceil(String(txt).length / (tw*1.05)) * 14 + 2);
+        rr++;
+      });
+    }
   });
   return wb;
 }
@@ -7831,6 +7845,7 @@ function SalesRegCard_(){
       <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:8px;">
         <div class="fg"><label>Count invoices</label><select id="srMode"><option value="time"${sel('time',r.mode)}>After the submission time (recommended)</option><option value="after"${sel('after',r.mode)}>After the stock date (next day onwards)</option><option value="onOrAfter"${sel('onOrAfter',r.mode)}>From the stock date (same day included)</option></select></div>
         <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srSummary" ${r.includeSummary?'checked':''} style="width:auto;margin:0;"> Also include the "Billing Summary" sheet in downloaded Excel files (off by default)</label></div>
+        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srFooter" ${r.includeFooter?'checked':''} style="width:auto;margin:0;"> Add the explanation footer (what each column means, where it comes from, calculation) at the bottom of the billing sheets (off by default)</label></div>
         <div class="fg"><label>Use in reports</label><select id="srApply"><option value="1"${sel('1',r.apply?'1':'0')}>Yes — show estimated stock after billing</option><option value="0"${sel('0',r.apply?'1':'0')}>No — show submitted stock</option></select></div>
       </div></div>`:''}
   </div>`;
@@ -7850,6 +7865,7 @@ function bindSalesReg_(){
       render();
     }catch(e){ msg.textContent=String((e&&e.message)||e); }
   };
+  const sf=document.getElementById('srFooter'); if(sf) sf.onchange = ()=>{ state.salesReg.includeFooter = sf.checked; };
   const sm=document.getElementById('srSummary'); if(sm) sm.onchange = ()=>{ state.salesReg.includeSummary = sm.checked; };
   const clr=document.getElementById('srClear'); if(clr) clr.onclick = ()=>{ state.salesReg=null; render(); };
   const md=document.getElementById('srMode'); if(md) md.onchange = ()=>{ state.salesReg.mode=md.value; allCurrentStockRows('ALL'); render(); };
@@ -7882,7 +7898,7 @@ function srAnalysis_(){
       ded += d; nos += n;
       if(n > 0.5){
         const p = (state.masters.products||[]).find(x=>normalizeMaterialCode(x.code)===item);
-        unmatched.push([cnf?cnf.name:'(CNF code '+code+')', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
+        unmatched.push([cnf?cnf.name:'(CNF code '+code+')', sub ? fmtDT(sub.timestamp)+' IST' : 'No submission', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
           !sub ? 'CNF has not submitted any stock' : have<=0 ? 'CNF did not show this product in its stock' : 'CNF stock was less than the billing',
           ids.length>5 ? ids.slice(0,5).join(', ')+' +'+(ids.length-5)+' more' : ids.join(', '),
           dts.sort().map(fmtD).join(', ')]);
@@ -7892,8 +7908,40 @@ function srAnalysis_(){
     out.push([cnf?cnf.name:'(CNF code '+code+')', sub ? fmtDT(sub.timestamp)+' IST' : 'No stock submitted', r2(after), r2(ded), r2(nos),
       !sub ? 'CNF has not submitted stock' : after<=0.0005 ? (before>0.0005 ? 'All billing was before the stock submission — nothing to reduce' : 'No billing after the stock submission') : nos>0.5 ? 'Some billing could not be reduced — see sheet "Billing Not Matched"' : 'All billing reduced from stock']);
   });
-  unmatched.sort((x,y)=>y[5]-x[5]);
+  unmatched.sort((x,y)=>y[6]-x[6]);
   return {out, unmatched};
+}
+function srSummaryFooter_(modeTxt){
+  return [
+    {t:'HOW TO READ THIS SHEET', h:true},
+    'WHAT IS THIS? One line per CNF: how much it billed after submitting its stock, and how much of that could be reduced from the stock it submitted.',
+    {t:'WHERE EACH COLUMN COMES FROM', h:true},
+    '• CNF Name — from your CNF list.   • Stock Submitted On — date and time (IST) of that CNF\'s latest stock submission.',
+    '• Billed After Submission (kg) — "Qty in KGs" from the SAP Sales Register for this CNF ("Delivering Plant Code" = CNF code), only invoices after the submission ('+modeTxt+'; cancelled invoices are skipped).',
+    '• Reduced from Stock (kg) — for each product, the smaller of (billing, stock the CNF showed); then all products added.   • Could Not Reduce (kg) — the part of the billing that had no stock to be taken from.',
+    {t:'CALCULATION', h:true},
+    'Could Not Reduce = Billed After Submission − Reduced from Stock.   Example: Maida billed 100 kg, stock shown 60 kg → Reduced 60, Could Not Reduce 40.',
+    'The column "What it means" gives the result in one line. Product-wise details of anything that could not be reduced are in the sheet "Billing Not Matched".',
+  ];
+}
+function srNotMatchedFooter_(modeTxt){
+  return [
+    {t:'HOW TO READ THIS SHEET', h:true},
+    'WHAT IS THIS? Each row is a product that was SOLD (billed) after the CNF submitted its stock, but whose billing could NOT be reduced from the stock the CNF submitted. Rows are sorted with the biggest "Could Not Reduce" first.',
+    {t:'WHERE EACH COLUMN COMES FROM', h:true},
+    '• CNF Name — from your CNF list.   • Submission Date — date and time (IST) of that CNF\'s latest stock submission.',
+    '• Product Code / Product Name — Item Code from the SAP Sales Register; name from the Product Master.',
+    '• Billed (kg) — "Qty in KGs" from the Sales Register, for invoices after the submission only ('+modeTxt+'; cancelled invoices are skipped), added up for this CNF + product.',
+    '• Stock Shown by CNF (kg) — kg of this product in the CNF\'s submitted stock (all its M.F.D. lines added together). 0 means the CNF did not show this product at all.',
+    '• Could Not Reduce (kg) — the part of the billing that had no stock to be taken from.',
+    '• Why — the reason, in plain words.   • Invoice No. / Invoice Date — "Internal Invoice No." and "Invoice Date" from the Sales Register, so you can look it up in SAP.',
+    {t:'CALCULATION', h:true},
+    'Could Not Reduce = Billed − Stock Shown by CNF   (if Billed is more than the stock; otherwise nothing is left over and the row does not appear).',
+    'Example: Maida — Billed 100 kg, Stock Shown by CNF 60 kg → 60 kg is reduced from stock, 40 kg Could Not Reduce. Atta — Billed 500 kg, Stock Shown 0 kg → nothing can be reduced, 500 kg Could Not Reduce.',
+    {t:'WHAT TO DO', h:true},
+    'Ask the CNF why the product is missing from its stock, or why its stock is lower than its billing (stock not counted fully, product left out, or a wrong entry). If the CNF made a data-entry mistake, MIS can fix it from "Correct CNF / CFA Entry" on the dashboard.',
+    'Note: the Sales Register has no batch / M.F.D., so billing is reduced from the oldest M.F.D. first. Products listed here are NOT reduced in the stock figures of the main report.',
+  ];
 }
 function billingSheets_(){
   const reg = state.salesReg; if(!reg || !reg.apply) return [];
@@ -7903,10 +7951,10 @@ function billingSheets_(){
   const all = [
     {name:'Billing Summary', title:'Billing Summary — one line per CNF', subtitle:sub,
      headers:['CNF Name','Stock Submitted On','Billed After Submission (kg)','Reduced from Stock (kg)','Could Not Reduce (kg)','What it means'],
-     widths:[30,22,16,16,16,62], wrapCols:[5], rows:a.out},
+     widths:[30,22,16,16,16,62], wrapCols:[5], rows:a.out, footer: reg.includeFooter ? srSummaryFooter_(modeTxt) : null},
     {name:'Billing Not Matched', title:'Billing Not Matched — billing that could not be reduced from stock', subtitle:sub,
-     headers:['CNF Name','Product Code','Product Name','Billed (kg)','Stock Shown by CNF (kg)','Could Not Reduce (kg)','Why','Invoice No.','Invoice Date'],
-     widths:[30,12,40,12,16,16,40,30,22], wrapCols:[6,7,8], rows:a.unmatched.length ? a.unmatched : [['All billing was reduced from stock','','','','','','','','']]},
+     headers:['CNF Name','Submission Date','Product Code','Product Name','Billed (kg)','Stock Shown by CNF (kg)','Could Not Reduce (kg)','Why','Invoice No.','Invoice Date'],
+     widths:[30,20,12,40,12,16,16,40,30,22], wrapCols:[7,8,9], footer: reg.includeFooter ? srNotMatchedFooter_(modeTxt) : null, rows:a.unmatched.length ? a.unmatched : [['All billing was reduced from stock','','','','','','','','','']]},
   ];
   return reg.includeSummary ? all : all.filter(x=>x.name!=='Billing Summary');
 }
