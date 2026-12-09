@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.118';
+const APP_VERSION = '2026-12-09.123';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2518,7 +2518,7 @@ function allCurrentStockRows(cnfFilterList){
       rows.push({cnf, sub, item:it, product, ageStatus:st, safetyStatus});
     });
   });
-  return rows;
+  return applyBilling_(rows);
 }
 
 /* ---------------- Render root ---------------- */
@@ -6422,6 +6422,7 @@ function MisExport(){
   </div>
 
   ${ExclusionCard_()}
+  ${CorrectionCard_()}
   ${SubmitterFixCard_()}
   ${EmailReportCard()}
   ${CmpEmailCard_()}
@@ -6478,6 +6479,8 @@ function MisExport(){
     <button class="btn btn-primary" id="btnExportScAudit" style="margin-top:12px;">⬇ Download Sales Coordinator Audit Report</button>
     <div id="scProg" style="margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--wheat-dim);display:none;"></div>
   </div>
+
+  ${SalesRegCard_()}
 
   <div class="panel-card">
     <h4>Approved / Pending Orders — Merged Report</h4>
@@ -6659,13 +6662,14 @@ function buildMisExportRows(rows){
   return o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows);
 }
 function buildMisExportRowsBase_(rows){
-  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'];
+  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(state.salesReg&&state.salesReg.apply ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
+  const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item));
   const dataRows = rows.map(r=>{
     const bagEquiv = r.product.bagToKg ? bagEquivDisplay(r.item.kgQty, r.product) : '';
     const pcEquiv = r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '';
     const safetyNorm = safetyNormFor(r.item,r.product);
     const shortfall = r.safetyStatus==='low' ? (safetyNorm - r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '';
-    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', r.item.varianceReason||'', r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)];
+    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', r.item.varianceReason||'', r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(state.salesReg&&state.salesReg.apply ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
   });
   return {headers, dataRows, statusColIndex: headers.indexOf('Ageing Status')};
 }
@@ -7496,6 +7500,105 @@ function bindExclusion_(){
   document.querySelectorAll('[data-exdel]').forEach(b=>b.onclick = ()=>{ const k = b.getAttribute('data-exdel'); USER_EXCL_ = USER_EXCL_.filter(x=>String(x.cnf)+'|'+String(x.code)!==k); exclChanged_(); });
   const clr = document.getElementById('exClear'); if(clr) clr.onclick = ()=>{ if(!confirm('Remove all exclusions? Every product will appear in the reports again.')) return; USER_EXCL_ = []; exclChanged_(); };
 }
+
+/* ---------------- MIS/Admin: correct a CNF/CFA data-entry error (remark mandatory, editor stamped automatically) ---------------- */
+function corrList_(){
+  if(!Array.isArray(state.corrections)){ let l=null; try{ l = lsGet('corrections'); }catch(e){} state.corrections = Array.isArray(l) ? l : []; }
+  return state.corrections;
+}
+async function loadCorrections_(){
+  if(!(state.role==='mis'||state.role==='admin') || !getApiUrl() || !isSupabaseUrl(getApiUrl())) return;
+  try{
+    const res = await apiPost('listCorrections',{});
+    if(res && Array.isArray(res.corrections)){ state.corrections = res.corrections; try{ lsSet('corrections', state.corrections); }catch(e){} }
+  }catch(e){ /* keep the local copy */ }
+}
+function corrEditor_(){
+  const u = state.role==='admin' ? state.adminUser : state.misUser;
+  return {name: (u && u.name) || '', role: state.role==='admin' ? 'Admin' : 'MIS'};
+}
+const corrIso_ = v => { const m = String(v||'').match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v||''); };
+function corrStamp_(c){ return `Edited by ${c.by} (${c.role||'MIS'}) on ${fmtDT(c.at)} IST`; }
+// Corrections that are still in effect for a row (the line still holds the corrected value).
+function corrFor_(cnfCode, item){
+  if(!item) return null;
+  const list = corrList_().filter(c=>String(c.cnfCode)===String(cnfCode) && String(c.productCode)===String(item.code));
+  return list.find(c=> c.field==='mfd' ? String(item.mfd||'')===corrIso_(c.newValue) : Number(item.qty)===Number(c.newValue)) || null;
+}
+function corrText_(c, withProduct){
+  const what = c.field==='mfd' ? 'M.F.D.' : 'Quantity';
+  return `${withProduct?`For ${c.cnfName||c.cnfCode}, the ${what} of ${c.productName||c.productCode}`:`${what}`} was corrected from ${c.oldValue||'blank'} to ${c.newValue}. Remark: ${c.remark}. ${corrStamp_(c)}.`;
+}
+function corrNotesFor_(rows){
+  const seen = new Set(), out = [];
+  (rows||[]).forEach(r=>{ const c = corrFor_(r.cnf.code, r.item); if(c && !seen.has(c.id)){ seen.add(c.id); out.push(c); } });
+  return out;
+}
+function CorrectionCard_(){
+  const cnfs = (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)&&latestSubmissionFor(c.code));
+  const ed = corrEditor_();
+  const recent = corrList_().slice(0,8);
+  return `<div class="panel-card">
+    <h4>Correct CNF / CFA Entry</h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">If a CNF/CFA entered a wrong M.F.D. or quantity, correct it here. A remark is mandatory. Your name, the date and time (IST), the old value and the new value are recorded automatically and shown in the Email Body Report and the Excel exports.</p>
+    <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;">
+      <div class="fg"><label>CNF / CFA</label><select id="crCnf"><option value="">Select CNF</option>${cnfs.map(c=>`<option value="${escapeHtml(String(c.code))}">${escapeHtml(c.name)} (${escapeHtml(String(c.code))})</option>`).join('')}</select></div>
+      <div class="fg" style="grid-column:span 2;"><label>Product line</label><select id="crLine"><option value="">Select a CNF first</option></select></div>
+      <div class="fg"><label>Field to correct</label><select id="crField"><option value="mfd">M.F.D.</option><option value="qty">Quantity</option></select></div>
+      <div class="fg"><label id="crNewLbl">Correct M.F.D.</label><input id="crNew" type="date" max="${todayISO()}"></div>
+      <div class="fg"><label>Edited by (automatic)</label><input type="text" value="${escapeHtml(ed.name)} (${ed.role})" readonly style="opacity:.8;"></div>
+    </div>
+    <div class="fg" style="margin-top:8px;"><label>Remark (mandatory)</label><textarea id="crRemark" rows="2" maxlength="400" placeholder="Example: Due to a data entry error, it was entered by CNF as 01-01-2026 instead of 01-11-2026." style="width:100%;"></textarea></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap;"><button class="btn btn-primary" id="crSave">Save Correction</button><span id="crMsg" style="font-size:12.5px;color:var(--ink-soft);"></span></div>
+    ${recent.length ? `<div style="margin-top:12px;overflow:auto;"><table class="tbl" style="font-size:12px;width:100%;"><thead><tr><th>Date (IST)</th><th>CNF</th><th>Product</th><th>Field</th><th>Old</th><th>New</th><th>Remark</th><th>Edited by</th></tr></thead><tbody>${recent.map(c=>`<tr><td>${escapeHtml(fmtDT(c.at))}</td><td>${escapeHtml(c.cnfName||c.cnfCode)}</td><td>${escapeHtml(c.productName||c.productCode)}</td><td>${c.field==='mfd'?'M.F.D.':'Quantity'}</td><td>${escapeHtml(c.oldValue||'')}</td><td>${escapeHtml(c.newValue||'')}</td><td>${escapeHtml(c.remark)}</td><td>${escapeHtml(c.by)} (${escapeHtml(c.role||'MIS')})</td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
+function bindCorrection_(){
+  const cnfEl=document.getElementById('crCnf'), lineEl=document.getElementById('crLine'), fEl=document.getElementById('crField'), nEl=document.getElementById('crNew'),
+        rEl=document.getElementById('crRemark'), btn=document.getElementById('crSave'), msg=document.getElementById('crMsg'), lbl=document.getElementById('crNewLbl');
+  if(!cnfEl||!btn) return;
+  loadCorrections_().then(()=>{ /* fresh log is used by the reports; the card list refreshes on next render */ });
+  const items = ()=>{ const sn = cnfEl.value ? latestSubmissionFor(cnfEl.value) : null; return sn ? (sn.items||[]) : []; };
+  const fill = ()=>{
+    const list = items();
+    lineEl.innerHTML = list.length ? list.map((it,i)=>{ const p = state.masters.products.find(x=>x.code===it.code); return `<option value="${i}">${escapeHtml(String(it.code))} - ${escapeHtml(p?p.name:(it.name||''))} · MFD ${escapeHtml(fmtD(it.mfd)||'—')} · ${escapeHtml(String(it.qty))} ${escapeHtml(safeUomLabel(it.uom)||'')}</option>`; }).join('') : '<option value="">No stock lines</option>';
+  };
+  const mode = ()=>{
+    const q = fEl.value==='qty'; lbl.textContent = q ? 'Correct quantity' : 'Correct M.F.D.';
+    nEl.type = q ? 'number' : 'date'; nEl.value=''; if(q){ nEl.min='0'; nEl.step='any'; nEl.removeAttribute('max'); } else { nEl.max=todayISO(); }
+  };
+  cnfEl.onchange = fill; fEl.onchange = mode;
+  btn.onclick = async ()=>{
+    const list = items(), it = list[Number(lineEl.value)];
+    const remark = String(rEl.value||'').replace(/\s+/g,' ').trim();
+    if(!cnfEl.value || !it){ msg.textContent='Select a CNF and a product line.'; return; }
+    if(!nEl.value){ msg.textContent = fEl.value==='qty' ? 'Enter the correct quantity.' : 'Enter the correct M.F.D.'; return; }
+    if(remark.length<5){ msg.textContent='Remark is mandatory — explain what was wrong.'; rEl.focus(); return; }
+    const field = fEl.value;
+    if(field==='mfd' && nEl.value===String(it.mfd||'')){ msg.textContent='The new M.F.D. is the same as the current one.'; return; }
+    if(field==='qty' && Number(nEl.value)===Number(it.qty)){ msg.textContent='The new quantity is the same as the current one.'; return; }
+    const ed = corrEditor_();
+    if(!confirm(`Correct ${field==='mfd'?'M.F.D.':'quantity'} for ${it.code}?\n\nOld: ${field==='mfd'?fmtD(it.mfd):it.qty}\nNew: ${field==='mfd'?fmtD(nEl.value):nEl.value}\n\nThis will be recorded under ${ed.name} (${ed.role}).`)) return;
+    btn.disabled=true; msg.textContent='Saving…';
+    try{
+      const res = await apiPost('correctItem',{cnfCode:cnfEl.value, productCode:String(it.code), field, mfd:it.mfd||'', oldValue: field==='qty'?it.qty:'', newValue:nEl.value, remark});
+      if(!res || res.error || !res.ok) throw new Error((res&&res.error)||'Could not save.');
+      const ratio = (field==='qty' && Number(it.qty)>0) ? Number(it.kgQty)/Number(it.qty) : 0;
+      const patch = x=>{ if(x && String(x.cnfCode)===String(cnfEl.value)) (x.items||[]).forEach(i=>{
+        if(String(i.code)!==String(it.code) || String(i.mfd||'')!==String(it.mfd||'')) return;
+        if(field==='mfd') i.mfd = nEl.value; else if(Number(i.qty)===Number(it.qty)){ i.qty = Number(nEl.value); i.kgQty = Math.round(Number(nEl.value)*ratio*1000)/1000; }
+      }); };
+      state.submissions.forEach(patch); Object.values(state.currentSnapshots||{}).forEach(patch);
+      const p = state.masters.products.find(x=>x.code===it.code);
+      corrList_().unshift({id:'L'+Date.now(), cnfCode:cnfEl.value, cnfName:(state.masters.cnfs.find(c=>String(c.code)===String(cnfEl.value))||{}).name||'', productCode:String(it.code), productName:p?p.name:(it.name||''),
+        field, oldValue: field==='mfd'?fmtD(it.mfd):String(it.qty), newValue: field==='mfd'?fmtD(nEl.value):String(Number(nEl.value)), remark, by:ed.name, role:ed.role, at:new Date().toISOString()});
+      try{ lsSet('corrections', state.corrections); lsSet('currentSnapshots', state.currentSnapshots); }catch(e){}
+      showToast('Correction saved and recorded under '+ed.name);
+      loadCorrections_().then(()=>render());
+      render();
+    }catch(e){ msg.textContent=String(e.message||e); btn.disabled=false; }
+  };
+}
 function SubmitterFixCard_(){
   const cnfs = (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c));
   const scs = (state.masters.scUsers||[]).filter(u=>String(u.status||'Active')==='Active');
@@ -7617,6 +7720,131 @@ function hardenEmailHtml_(html){
     return `<${tag}${attrs}><font color="${col}" face="Calibri, Arial, sans-serif" size="${px>=15?4:2}">${body}</font></${tag}>`;
   });
 }
+
+
+/* ---------------- Optional: SAP Sales Register — deduct billing done after the CNF submitted its stock ---------------- */
+// A CNF submits stock on Monday, but may keep billing until Wednesday. The Sales Register (Delivering Plant =
+// CNF code, Item Code, Qty in KGs, Invoice Date / ACK Date) tells us what left the godown since the submission,
+// so the report can show the ESTIMATED stock instead of the stale submitted figure. Nothing is sent to the server.
+function srIso_(v){
+  if(v==null||v==='') return '';
+  if(typeof v==='number' && v>20000) return new Date(Math.round((v-25569)*86400000)).toISOString().slice(0,10);
+  const t = String(v).trim(); let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/); return m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : '';
+}
+async function parseSalesRegister_(file){
+  if(typeof XLSX === 'undefined') throw new Error('Excel reader failed to load — check your internet connection and try again.');
+  const wb = XLSX.read(await readFileAsArrayBuffer(file), {type:'array'});
+  const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+  if(!raw.length) throw new Error('This file has no rows.');
+  const h = raw[0];
+  const cP = findCol(h,['Delivering Plant Code','Plant']), cI = findCol(h,['Item Code','Material']), cQ = findCol(h,['Qty in KGs','Qty in KG']),
+        cD = findCol(h,['Invoice Date']), cA = findCol(h,['ACK Date']), cC = findCol(h,['Cancelled']), cT = findCol(h,['Invoice Type']), cN = findCol(h,['Internal Invoice No.','Internal Invoice No','Internal Invoice Number']);
+  if(cP<0||cI<0||cQ<0||cD<0) throw new Error('Missing columns — need Delivering Plant Code, Item Code, Qty in KGs and Invoice Date (standard SAP Sales Register).');
+  const lines = {}; let used=0, cancelled=0, minD='', maxD='', plants = new Set(), items = new Set(), kg=0;
+  raw.slice(1).forEach(r=>{
+    const plant = String(r[cP]).trim(), item = normalizeMaterialCode(r[cI]); if(!plant||!item) return;
+    if(cC>-1 && String(r[cC]).trim()!==''){ cancelled++; return; }
+    const date = srIso_(r[cD]); if(!date) return;
+    let q = Number(String(r[cQ]).replace(/,/g,'')); if(!isFinite(q)||q===0) return;
+    if(cT>-1 && /return|credit/i.test(String(r[cT]))) q = -Math.abs(q);
+    let ts = 0; if(cA>-1 && r[cA]){ const m = String(r[cA]).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/); if(m) ts = Date.parse(`${m[1]}T${m[2]}:00+05:30`); }
+    (lines[plant+'||'+item] = lines[plant+'||'+item] || []).push({date, ts, kg:q, inv: cN>-1 ? String(r[cN]).trim() : ''});
+    used++; kg+=q; plants.add(plant); items.add(item);
+    if(!minD||date<minD) minD=date; if(!maxD||date>maxD) maxD=date;
+  });
+  if(!used) throw new Error('No usable (non-cancelled) invoice lines found in this file.');
+  return {lines, used, cancelled, minD, maxD, plants:[...plants], items:[...items], kg};
+}
+// Billing (kg) for CNF x product after the submission: by invoice time when the register has it, else by invoice date.
+function srBilledKg_(cnfCode, prodCode, sub){ return srBilledInfo_(cnfCode, prodCode, sub).kg; }
+function srBilledInfo_(cnfCode, prodCode, sub){
+  const reg = state.salesReg; if(!reg) return {kg:0,first:'',last:'',invs:[]};
+  const list = reg.lines[String(cnfCode)+'||'+normalizeMaterialCode(prodCode)]; if(!list) return {kg:0,first:'',last:'',invs:[]};
+  const subTs = sub && sub.timestamp ? Date.parse(sub.timestamp) : NaN, sd = sub ? String(sub.date||'') : '';
+  let t = 0, first = '', last = ''; const invs = [];
+  list.forEach(l=>{
+    const ok = (reg.mode==='time' && l.ts && isFinite(subTs)) ? l.ts > subTs : (reg.mode==='onOrAfter' ? l.date >= sd : l.date > sd);
+    if(ok){ t += l.kg; if(!first||l.date<first) first=l.date; if(!last||l.date>last) last=l.date; if(l.inv && !invs.includes(l.inv)) invs.push(l.inv); }
+  });
+  return {kg:t, first, last, invs};
+}
+function applyBilling_(rows){
+  const reg = state.salesReg;
+  if(!reg || !reg.apply) return rows;
+  const st = {lines:0, kg:0, sold:0, cnfs:new Set(), noStock:0};
+  const groups = {};
+  rows.forEach(r=>{ (groups[r.cnf.code+'||'+r.product.code] = groups[r.cnf.code+'||'+r.product.code] || []).push(r); });
+  const out = [];
+  Object.values(groups).forEach(g=>{
+    const info = srBilledInfo_(g[0].cnf.code, g[0].product.code, g[0].sub);
+    let left = info.kg;
+    const sorted = g.slice().sort((a,b)=> String(a.item.mfd||'9999')<String(b.item.mfd||'9999') ? -1 : 1);   // oldest M.F.D. is assumed to be billed first
+    if(left<=0){ g.forEach(r=>out.push(r)); return; }
+    sorted.forEach(r=>{
+      const kg0 = Number(r.item.kgQty)||0, take = Math.min(Math.max(left,0), kg0); left -= take;
+      if(take<=0){ out.push(r); return; }
+      const kg1 = Math.round((kg0-take)*1000)/1000; st.lines++; st.kg += take; st.cnfs.add(r.cnf.code);
+      if(kg1<=0.0005){ st.sold++; return; }
+      const it = Object.assign({}, r.item, {kgQty:kg1, qty: kg0>0 ? Math.round(Number(r.item.qty)*kg1/kg0*1000)/1000 : r.item.qty, submittedKg:kg0, billedKg:take, billedInv:info.invs.length>5 ? info.invs.slice(0,5).join(', ')+' +'+(info.invs.length-5)+' more' : info.invs.join(', ')});
+      out.push(Object.assign({}, r, {item:it, safetyStatus: safetyStatusFor(it, r.product)}));
+    });
+    if(left>0.0005) st.noStock += left;
+  });
+  st.cnfCount = st.cnfs.size; delete st.cnfs; reg.stats = st;
+  return out;
+}
+function salesNoteHtml_(F){
+  const reg = state.salesReg; if(!reg || !reg.apply) return '';
+  const s = reg.stats || {};
+  return `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:6px 0 8px 0;width:100%;"><tr><td bgcolor="#e8f1fb" style="background:#e8f1fb;color:#1f3a5f;border-left:4px solid #2e86c1;padding:6px 10px;font-size:12px;${F}"><b>Note:</b> Stock shown is the CNF-submitted stock <b>less billing</b> done after the submission (SAP Sales Register, invoices up to ${excelEsc_(fmtD(reg.maxD))}). ${s.kg?`${Math.round(s.kg).toLocaleString('en-IN')} kg deducted across ${s.cnfCount||0} CNF(s).`:''} Billing is deducted from the oldest M.F.D. first.</td></tr></table>`;
+}
+function SalesRegCard_(){
+  const r = state.salesReg;
+  const sel = (v,cur)=> v===cur ? ' selected' : '';
+  return `<div class="panel-card">
+    <h4>Sales Register — Deduct Billing After Stock Submission <span style="font-size:11px;font-weight:normal;color:var(--ink-soft);">(optional)</span></h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">CNFs submit stock on Monday but may keep billing until Wednesday. Upload the SAP <b>Sales Register</b> (covering the period from the earliest stock submission up to today) and every report will show the <b>estimated stock = submitted stock − billing after the submission</b>. Matching is by <b>Delivering Plant Code (= CNF code) + Item Code</b>; cancelled invoices are skipped. The register has no batch / M.F.D., so billing is deducted from the <b>oldest M.F.D. first</b>. Upload one register for the whole period (a new upload replaces the previous one). Processed in your browser only — nothing is sent to the server.</p>
+    <input type="file" id="srFile" accept=".xlsx,.xls" style="display:none;">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="srUpload">⬆ Upload Sales Register</button>
+      ${r?`<button class="btn" id="srClear">Remove</button>`:''}
+      <span id="srMsg" style="font-size:12.5px;color:var(--ink-soft);"></span>
+    </div>
+    ${r?`<div style="margin-top:10px;font-size:12.5px;line-height:1.6;">
+      <b>${escapeHtml(r.fileName)}</b> — ${r.used} invoice line(s), ${r.cancelled} cancelled skipped, invoices ${escapeHtml(fmtD(r.minD))} to ${escapeHtml(fmtD(r.maxD))}, ${r.plants.length} plant(s), ${r.items.length} item(s), ${Math.round(r.kg).toLocaleString('en-IN')} kg billed.<br>
+      ${r.stats?`Effect on current reports: <b>${Math.round(r.stats.kg).toLocaleString('en-IN')} kg</b> deducted from <b>${r.stats.lines}</b> stock line(s) across <b>${r.stats.cnfCount}</b> CNF(s); <b>${r.stats.sold}</b> line(s) fully billed out (hidden).${r.stats.noStock>0.5?` Billing above submitted stock (no stock line to deduct from): ${Math.round(r.stats.noStock).toLocaleString('en-IN')} kg.`:''}`:''}
+      <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:8px;">
+        <div class="fg"><label>Count invoices</label><select id="srMode"><option value="time"${sel('time',r.mode)}>After the submission time (recommended)</option><option value="after"${sel('after',r.mode)}>After the stock date (next day onwards)</option><option value="onOrAfter"${sel('onOrAfter',r.mode)}>From the stock date (same day included)</option></select></div>
+        <div class="fg"><label>Use in reports</label><select id="srApply"><option value="1"${sel('1',r.apply?'1':'0')}>Yes — show estimated stock after billing</option><option value="0"${sel('0',r.apply?'1':'0')}>No — show submitted stock</option></select></div>
+      </div></div>`:''}
+  </div>`;
+}
+function bindSalesReg_(){
+  const up=document.getElementById('srUpload'), f=document.getElementById('srFile'), msg=document.getElementById('srMsg');
+  if(!up||!f) return;
+  up.onclick = ()=>f.click();
+  f.onchange = async ()=>{
+    const file=f.files[0]; f.value=''; if(!file) return;
+    msg.textContent='Reading file…';
+    try{
+      const p = await parseSalesRegister_(file);
+      state.salesReg = Object.assign(p, {fileName:file.name, mode:'time', apply:true, stats:null});
+      allCurrentStockRows('ALL');   // refreshes the impact figures
+      showToast(`✓ Sales Register loaded — ${p.used} invoice line(s) up to ${fmtD(p.maxD)}`);
+      render();
+    }catch(e){ msg.textContent=String((e&&e.message)||e); }
+  };
+  const clr=document.getElementById('srClear'); if(clr) clr.onclick = ()=>{ state.salesReg=null; render(); };
+  const md=document.getElementById('srMode'); if(md) md.onchange = ()=>{ state.salesReg.mode=md.value; allCurrentStockRows('ALL'); render(); };
+  const ap=document.getElementById('srApply'); if(ap) ap.onchange = ()=>{ state.salesReg.apply = ap.value==='1'; allCurrentStockRows('ALL'); render(); };
+}
+function corrNotesHtml_(rows, F){
+  const E = excelEsc_, notes = corrNotesFor_(rows);
+  if(!notes.length) return '';
+  return `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:6px 0 8px 0;width:100%;"><tr><td bgcolor="#fff4c2" style="background:#fff4c2;color:#5a4300;border-left:4px solid #e0a800;padding:6px 10px;font-size:12px;${F}"><b>Note:</b>`
+    + notes.map(c=>`<br>&bull; ${E(corrText_(c,true))}`).join('') + `</td></tr></table>`;
+}
 function buildEmailStockHtml(rows, mode){ return hardenEmailHtml_(buildEmailStockHtmlRaw_(rows, mode)); }
 function buildEmailStockHtmlRaw_(rows, mode){
   const E = excelEsc_;
@@ -7682,6 +7910,8 @@ function buildEmailStockHtmlRaw_(rows, mode){
   };
   let h = `<div style="${F}color:#1f2933;background:#ffffff;">`
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;${F}width:100%;"><tr><td bgcolor="#1f3a5f" style="background:#1f3a5f;color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">CNF Stock Report &mdash; ${E(todayISO())} <span style="font-size:11px;font-weight:normal;">(all quantities in kg)</span></td></tr></table>`
+    + corrNotesHtml_(rows, F)
+    + salesNoteHtml_(F)
     + cardsHtml_()
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:2px 0 10px 0;"><tr>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1f3a5f;padding:5px 9px;font-size:11px;${F}"><b>Left %</b> (shelf life left) = (Shelf life &minus; Days since MFD) &divide; Shelf life &times; 100</td>`
@@ -9717,6 +9947,8 @@ function bindGlobal(){
   if(btnExport) btnExport.onclick = runExport;
   bindExclusion_();
   bindSubmitterFix_();
+  bindCorrection_();
+  bindSalesReg_();
   bindEmailReport_();
   bindCmpEmail_();
   const bindRange = (getter, ids)=>{
