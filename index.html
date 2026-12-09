@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.136';
+const APP_VERSION = '2026-12-09.137';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7861,8 +7861,8 @@ function SalesRegCard_(){
       ${r.stats?`Effect on current reports: <b>${Math.round(r.stats.kg).toLocaleString('en-IN')} kg</b> deducted from <b>${r.stats.lines}</b> stock line(s) across <b>${r.stats.cnfCount}</b> CNF(s); <b>${r.stats.sold}</b> line(s) fully billed out (hidden).${r.stats.noStock>0.5?` Billing above submitted stock (no stock line to deduct from): ${Math.round(r.stats.noStock).toLocaleString('en-IN')} kg.`:''}`:''}
       <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:8px;">
         <div class="fg"><label>Count invoices</label><select id="srMode"><option value="time"${sel('time',r.mode)}>After the submission time (recommended)</option><option value="after"${sel('after',r.mode)}>After the stock date (next day onwards)</option><option value="onOrAfter"${sel('onOrAfter',r.mode)}>From the stock date (same day included)</option></select></div>
-        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srSummary" ${r.includeSummary?'checked':''} style="width:auto;margin:0;"> Also include the "CNF Activity Summary" sheet in downloaded Excel files (off by default)</label></div>
-        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srFooter" ${r.includeFooter?'checked':''} style="width:auto;margin:0;"> Add the explanation footer (what each column means, where it comes from, calculation) at the bottom of the CNF activity sheets (off by default)</label></div>
+        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srSummary" ${r.includeSummary?'checked':''} style="width:auto;margin:0;"> Also include the "Stock & Billing Summary" sheet in downloaded Excel files (off by default)</label></div>
+        <div class="fg" style="grid-column:1/-1;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;"><input type="checkbox" id="srFooter" ${r.includeFooter?'checked':''} style="width:auto;margin:0;"> Add the explanation footer (what each column means, where it comes from, calculation) at the bottom of the Stock & Billing sheets (off by default)</label></div>
         <div class="fg"><label>Use in reports</label><select id="srApply"><option value="1"${sel('1',r.apply?'1':'0')}>Yes — show estimated stock after billing</option><option value="0"${sel('0',r.apply?'1':'0')}>No — show submitted stock</option></select></div>
       </div></div>`:''}
   </div>`;
@@ -7928,7 +7928,7 @@ function srAnalysis_(){
       }
     });
     out.push([cnf?cnf.name:'(CNF code '+code+')', sub ? fmtDT(sub.timestamp)+' IST' : 'No stock submitted', r2(after), r2(recT), r2(ded), r2(covT), r2(nos),
-      !sub ? 'CNF has not submitted stock' : (after<=0.0005 && recT<=0.0005) ? (before>0.0005 ? 'All billing was before the stock submission — nothing to reduce' : 'No billing or receipt after the stock submission') : nos>0.5 ? 'Some billing could not be reduced — see sheet "CNF Activity After Submission"' : covT>0.5 ? 'OK — part of the billing came from stock received after the submission' : 'All billing reduced from stock']);
+      !sub ? 'CNF has not submitted stock' : (after<=0.0005 && recT<=0.0005) ? (before>0.0005 ? 'All billing was before the stock submission — nothing to reduce' : 'No billing or receipt after the stock submission') : nos>0.5 ? 'Some billing could not be reduced — see sheet "Stock & Billing Post-Submission"' : covT>0.5 ? 'OK — part of the billing came from stock received after the submission' : 'All billing reduced from stock']);
   });
   unmatched.sort((x,y)=> (x.ok===y.ok ? y.n-x.n : (x.ok?1:-1)));
   return {out, unmatched};
@@ -7945,7 +7945,7 @@ function srSummaryFooter_(modeTxt){
     '• Could Not Reduce (kg) — billing that is still unexplained (no submitted stock and no received stock to take it from).',
     {t:'CALCULATION', h:true},
     'Could Not Reduce = Billed After Submission − Reduced from Stock − Covered by Received Stock.   Example: Maida billed 100 kg, stock shown 60 kg, received after submission 30 kg → Reduced 60, Covered 30, Could Not Reduce 10.',
-    'The column "What it means" gives the result in one line. Product-wise details are in the sheet "CNF Activity After Submission".',
+    'The column "What it means" gives the result in one line. Product-wise details are in the sheet "Stock & Billing Post-Submission".',
   ];
 }
 function srNotMatchedFooter_(modeTxt){
@@ -7976,15 +7976,15 @@ function billingSheets_(){
   const G = {bg:'#d5f5e3', fg:'#1e5631', bold:true}, R = {bg:'#fadbd8', fg:'#922b21', bold:true};
   const styles = a.unmatched.map(u=>{ const st = u.ok ? G : R, o = {}; o[7] = st; o[8] = st; return o; });
   const all = [
-    {name:'CNF Activity Summary', title:'CNF Activity Summary — one line per CNF, based on SAP Sales Register', subtitle:sub,
+    {name:'Stock & Billing Summary', title:'Stock & Billing Summary — one line per CNF, based on SAP Sales Register', subtitle:sub,
      headers:['CNF Name','Stock Submitted On','Billed After Submission (kg)','Received After Submission (kg)','Reduced from Stock (kg)','Covered by Received Stock (kg)','Could Not Reduce (kg)','What it means'],
      widths:[30,22,16,16,16,16,16,60], wrapCols:[7], rows:a.out, footer: reg.includeFooter ? srSummaryFooter_(modeTxt) : null},
-    {name:'CNF Activity After Submission', title:'CNF Activity After Stock Submission — based on SAP Sales Register', subtitle:sub,
+    {name:'Stock & Billing Post-Submission', title:'Stock & Billing After Submission — based on SAP Sales Register', subtitle:sub,
      headers:['CNF Name','Submission Date','Product Code','Product Name','Billed After Submission (kg)','Stock Shown by CNF (kg)','Received After Submission (kg)','Could Not Reduce (kg)','Why','Billed Invoice No.','Billed Invoice Date','Received Invoice No.','Received Date'],
      widths:[30,20,12,40,14,14,14,14,44,30,22,30,22], wrapCols:[8,9,10,11,12], styles: a.unmatched.length ? styles : null,
      rows:a.unmatched.length ? a.unmatched.map(u=>u.row) : [['All billing was reduced from stock','','','','','','','','','','','','']], footer: reg.includeFooter ? srNotMatchedFooter_(modeTxt) : null},
   ];
-  return reg.includeSummary ? all : all.filter(x=>x.name!=='CNF Activity Summary');
+  return reg.includeSummary ? all : all.filter(x=>x.name!=='Stock & Billing Summary');
 }
 function corrNotesHtml_(rows, F){
   const E = excelEsc_, notes = corrNotesFor_(rows);
