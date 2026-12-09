@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.126';
+const APP_VERSION = '2026-12-09.128';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -6662,14 +6662,14 @@ function buildMisExportRows(rows){
   return o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows);
 }
 function buildMisExportRowsBase_(rows){
-  const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item));
-  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(state.salesReg&&state.salesReg.apply ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
+  const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item)), hasBill_ = rows.some(r=>r.billingApplied);
+  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(hasBill_ ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
   const dataRows = rows.map(r=>{
     const bagEquiv = r.product.bagToKg ? bagEquivDisplay(r.item.kgQty, r.product) : '';
     const pcEquiv = r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '';
     const safetyNorm = safetyNormFor(r.item,r.product);
     const shortfall = r.safetyStatus==='low' ? (safetyNorm - r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '';
-    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', r.item.varianceReason||'', r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(state.salesReg&&state.salesReg.apply ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
+    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', r.item.varianceReason||'', r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(hasBill_ ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
   });
   return {headers, dataRows, statusColIndex: headers.indexOf('Ageing Status')};
 }
@@ -7752,9 +7752,9 @@ async function parseSalesRegister_(file){
   if(!raw.length) throw new Error('This file has no rows.');
   const h = raw[0];
   const cP = findCol(h,['Delivering Plant Code','Plant']), cI = findCol(h,['Item Code','Material']), cQ = findCol(h,['Qty in KGs','Qty in KG']),
-        cD = findCol(h,['Invoice Date']), cA = findCol(h,['ACK Date']), cC = findCol(h,['Cancelled']), cT = findCol(h,['Invoice Type']), cN = findCol(h,['Internal Invoice No.','Internal Invoice No','Internal Invoice Number']);
+        cD = findCol(h,['Invoice Date']), cA = findCol(h,['ACK Date']), cC = findCol(h,['Cancelled']), cT = findCol(h,['Invoice Type']), cN = findCol(h,['Internal Invoice No.','Internal Invoice No','Internal Invoice Number']), cX = findCol(h,['Item Description','Material Description']);
   if(cP<0||cI<0||cQ<0||cD<0) throw new Error('Missing columns — need Delivering Plant Code, Item Code, Qty in KGs and Invoice Date (standard SAP Sales Register).');
-  const lines = {}; let used=0, cancelled=0, minD='', maxD='', plants = new Set(), items = new Set(), kg=0;
+  const lines = {}, desc = {}; let used=0, cancelled=0, minD='', maxD='', plants = new Set(), items = new Set(), kg=0;
   raw.slice(1).forEach(r=>{
     const plant = String(r[cP]).trim(), item = normalizeMaterialCode(r[cI]); if(!plant||!item) return;
     if(cC>-1 && String(r[cC]).trim()!==''){ cancelled++; return; }
@@ -7762,12 +7762,13 @@ async function parseSalesRegister_(file){
     let q = Number(String(r[cQ]).replace(/,/g,'')); if(!isFinite(q)||q===0) return;
     if(cT>-1 && /return|credit/i.test(String(r[cT]))) q = -Math.abs(q);
     let ts = 0; if(cA>-1 && r[cA]){ const m = String(r[cA]).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/); if(m) ts = Date.parse(`${m[1]}T${m[2]}:00+05:30`); }
+    if(cX>-1 && !desc[item]) desc[item] = String(r[cX]).trim();
     (lines[plant+'||'+item] = lines[plant+'||'+item] || []).push({date, ts, kg:q, inv: cN>-1 ? String(r[cN]).trim() : ''});
     used++; kg+=q; plants.add(plant); items.add(item);
     if(!minD||date<minD) minD=date; if(!maxD||date>maxD) maxD=date;
   });
   if(!used) throw new Error('No usable (non-cancelled) invoice lines found in this file.');
-  return {lines, used, cancelled, minD, maxD, plants:[...plants], items:[...items], kg};
+  return {lines, desc, used, cancelled, minD, maxD, plants:[...plants], items:[...items], kg};
 }
 // Billing (kg) for CNF x product after the submission: by invoice time when the register has it, else by invoice date.
 function srBilledKg_(cnfCode, prodCode, sub){ return srBilledInfo_(cnfCode, prodCode, sub).kg; }
@@ -7805,7 +7806,7 @@ function applyBilling_(rows){
     if(left>0.0005) st.noStock += left;
   });
   st.cnfCount = st.cnfs.size; delete st.cnfs; reg.stats = st;
-  return out;
+  return out.map(r=>Object.assign({}, r, {billingApplied:true}));
 }
 function salesNoteHtml_(F){
   const reg = state.salesReg; if(!reg || !reg.apply) return '';
@@ -7851,6 +7852,59 @@ function bindSalesReg_(){
   const clr=document.getElementById('srClear'); if(clr) clr.onclick = ()=>{ state.salesReg=null; render(); };
   const md=document.getElementById('srMode'); if(md) md.onchange = ()=>{ state.salesReg.mode=md.value; allCurrentStockRows('ALL'); render(); };
   const ap=document.getElementById('srApply'); if(ap) ap.onchange = ()=>{ state.salesReg.apply = ap.value==='1'; allCurrentStockRows('ALL'); render(); };
+}
+
+// Two extra sheets for the exports when a Sales Register is in use: a CNF-wise billing summary, and the billing that
+// could not be deducted (product missing from the CNF's submitted stock, or billed above the submitted stock).
+function srAnalysis_(){
+  const reg = state.salesReg; if(!reg) return null;
+  const codes = new Set(); Object.keys(reg.lines).forEach(k=>codes.add(k.split('||')[0]));
+  (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).forEach(c=>{ if(latestSubmissionFor(c.code)) codes.add(String(c.code)); });
+  const out = [], unmatched = [];
+  [...codes].sort().forEach(code=>{
+    const cnf = (state.masters.cnfs||[]).find(c=>String(c.code)===code);
+    const sub = cnf ? latestSubmissionFor(code) : null;
+    const subTs = sub && sub.timestamp ? Date.parse(sub.timestamp) : NaN, sd = sub ? String(sub.date||'') : '';
+    const stock = {};
+    if(sub) rptItems_(sub).forEach(it=>{ const k = normalizeMaterialCode(it.code); stock[k] = (stock[k]||0) + (Number(it.kgQty)||0); });
+    let inv = 0, total = 0, after = 0, before = 0, ded = 0, nos = 0;
+    Object.keys(reg.lines).filter(k=>k.startsWith(code+'||')).forEach(k=>{
+      const item = k.split('||')[1]; let a = 0, b = 0; const ids = [];
+      reg.lines[k].forEach(l=>{
+        inv++; total += l.kg;
+        const ok = !sub ? true : ((reg.mode==='time' && l.ts && isFinite(subTs)) ? l.ts > subTs : (reg.mode==='onOrAfter' ? l.date >= sd : l.date > sd));
+        if(ok){ a += l.kg; if(l.inv && !ids.includes(l.inv)) ids.push(l.inv); } else b += l.kg;
+      });
+      after += a; before += b;
+      const have = stock[item] || 0, d = Math.min(Math.max(a,0), have), n = a - d;
+      ded += d; nos += n;
+      if(n > 0.5){
+        const p = (state.masters.products||[]).find(x=>normalizeMaterialCode(x.code)===item);
+        unmatched.push([code, cnf?cnf.name:'(plant not in CNF list)', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
+          !sub ? 'CNF has no submitted stock' : have<=0 ? 'Product not in the CNF\'s submitted stock' : 'Billed more than the submitted stock',
+          ids.length>5 ? ids.slice(0,5).join(', ')+' +'+(ids.length-5)+' more' : ids.join(', ')]);
+      }
+    });
+    const r2 = n=>Math.round(n*100)/100;
+    out.push([code, cnf?cnf.name:'(plant not in CNF list)', sub ? fmtDT(sub.timestamp)+' IST' : 'No submission', inv, r2(total), r2(after), r2(ded), r2(before), r2(nos),
+      !sub ? 'No stock submitted — nothing to deduct from' : inv===0 ? 'No invoices in the register' : (after<=0.0005 && before>0.0005) ? 'All billing is before the submission time — already in submitted stock' : nos>0.5 ? 'Part of the billing could not be deducted (see Billing Not Matched)' : 'OK']);
+  });
+  unmatched.sort((x,y)=>y[6]-x[6]);
+  return {out, unmatched};
+}
+function billingSheets_(){
+  const reg = state.salesReg; if(!reg || !reg.apply) return [];
+  const a = srAnalysis_(); if(!a) return [];
+  const modeTxt = reg.mode==='time' ? 'invoices after the submission time' : reg.mode==='onOrAfter' ? 'invoices from the stock date' : 'invoices after the stock date';
+  const sub = `${reg.fileName} · invoices ${fmtD(reg.minD)} to ${fmtD(reg.maxD)} · counting ${modeTxt}`;
+  return [
+    {name:'Billing Summary', title:'Sales Register — Billing Summary (CNF-wise)', subtitle:sub,
+     headers:['CNF Code','CNF Name','Stock Submitted On','Invoice Lines in Register','Billed in Register (kg)','Billed After Submission (kg)','Deducted from Stock (kg)','Billed Before Submission (kg)','Not Deducted — No Stock Line (kg)','Remark'],
+     widths:[10,28,22,12,14,14,14,14,16,60], wrapCols:[9], rows:a.out},
+    {name:'Billing Not Matched', title:'Sales Register — Billing Not Deducted', subtitle:sub+' · billing that could not be reduced from the CNF\'s submitted stock',
+     headers:['CNF Code','CNF Name','Product Code','Product Name','Billed After Submission (kg)','Submitted Stock (kg)','Not Deducted (kg)','Reason','Internal Invoice No.'],
+     widths:[10,28,12,40,14,14,14,38,34], wrapCols:[7,8], rows:a.unmatched.length ? a.unmatched : [['','','','No unmatched billing','','','','','']]},
+  ];
 }
 function corrNotesHtml_(rows, F){
   const E = excelEsc_, notes = corrNotesFor_(rows);
@@ -8497,7 +8551,7 @@ async function runExport(){
       title: 'CNF Stock Export',
       subtitle: `Filtered view — ${rows.length} line${rows.length!==1?'s':''}${state.pendingOrdersOverride?' · orders from '+state.pendingOrdersOverride.fileName:''}`,
       headers, rows: dataRows,
-      summaryRows, statusColIndex, cellStyleFn
+      summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_()
     });
     await downloadRealXlsx(`cnf-stock-export-${todayISO()}`, wb);
     prog.style.display='none';
@@ -10132,7 +10186,7 @@ function bindGlobal(){
       const wb = await buildXlsxWorkbook({
         title: 'CNF Stock Export — Approved/Pending Orders Filled',
         subtitle: `Filtered view — ${rows.length} line(s) · orders from ${state.pendingOrdersOverride.fileName}`,
-        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn,
+        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_(),
       });
       await downloadRealXlsx(`cnf-stock-export-orders-filled-${todayISO()}`, wb);
       showToast(`✓ Report downloaded — ${matched} row(s) filled from the file${unmatched?`, ${unmatched} not listed in it (shown as 0)`:''}`);
