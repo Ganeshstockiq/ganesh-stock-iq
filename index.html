@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.123';
+const APP_VERSION = '2026-12-09.124';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -6662,8 +6662,8 @@ function buildMisExportRows(rows){
   return o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows);
 }
 function buildMisExportRowsBase_(rows){
-  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(state.salesReg&&state.salesReg.apply ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
   const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item));
+  const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(state.salesReg&&state.salesReg.apply ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
   const dataRows = rows.map(r=>{
     const bagEquiv = r.product.bagToKg ? bagEquivDisplay(r.item.kgQty, r.product) : '';
     const pcEquiv = r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '';
