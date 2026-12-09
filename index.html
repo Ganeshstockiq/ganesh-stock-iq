@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.124';
+const APP_VERSION = '2026-12-09.125';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7543,7 +7543,7 @@ function CorrectionCard_(){
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">If a CNF/CFA entered a wrong M.F.D. or quantity, correct it here. A remark is mandatory. Your name, the date and time (IST), the old value and the new value are recorded automatically and shown in the Email Body Report and the Excel exports.</p>
     <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;">
       <div class="fg"><label>CNF / CFA</label><select id="crCnf"><option value="">Select CNF</option>${cnfs.map(c=>`<option value="${escapeHtml(String(c.code))}">${escapeHtml(c.name)} (${escapeHtml(String(c.code))})</option>`).join('')}</select></div>
-      <div class="fg" style="grid-column:span 2;"><label>Product line</label><select id="crLine"><option value="">Select a CNF first</option></select></div>
+      <div class="fg" style="grid-column:span 2;"><label>Product line <span id="crCount" style="font-weight:normal;opacity:.7;"></span></label><input id="crSearch" type="search" placeholder="Search by product code or name…" autocomplete="off" style="margin-bottom:6px;"><select id="crLine" size="6" style="height:auto;"><option value="">Select a CNF first</option></select></div>
       <div class="fg"><label>Field to correct</label><select id="crField"><option value="mfd">M.F.D.</option><option value="qty">Quantity</option></select></div>
       <div class="fg"><label id="crNewLbl">Correct M.F.D.</label><input id="crNew" type="date" max="${todayISO()}"></div>
       <div class="fg"><label>Edited by (automatic)</label><input type="text" value="${escapeHtml(ed.name)} (${ed.role})" readonly style="opacity:.8;"></div>
@@ -7555,19 +7555,28 @@ function CorrectionCard_(){
 }
 function bindCorrection_(){
   const cnfEl=document.getElementById('crCnf'), lineEl=document.getElementById('crLine'), fEl=document.getElementById('crField'), nEl=document.getElementById('crNew'),
-        rEl=document.getElementById('crRemark'), btn=document.getElementById('crSave'), msg=document.getElementById('crMsg'), lbl=document.getElementById('crNewLbl');
+        rEl=document.getElementById('crRemark'), btn=document.getElementById('crSave'), msg=document.getElementById('crMsg'), lbl=document.getElementById('crNewLbl'), qEl=document.getElementById('crSearch'), cntEl=document.getElementById('crCount');
   if(!cnfEl||!btn) return;
   loadCorrections_().then(()=>{ /* fresh log is used by the reports; the card list refreshes on next render */ });
   const items = ()=>{ const sn = cnfEl.value ? latestSubmissionFor(cnfEl.value) : null; return sn ? (sn.items||[]) : []; };
   const fill = ()=>{
-    const list = items();
-    lineEl.innerHTML = list.length ? list.map((it,i)=>{ const p = state.masters.products.find(x=>x.code===it.code); return `<option value="${i}">${escapeHtml(String(it.code))} - ${escapeHtml(p?p.name:(it.name||''))} · MFD ${escapeHtml(fmtD(it.mfd)||'—')} · ${escapeHtml(String(it.qty))} ${escapeHtml(safeUomLabel(it.uom)||'')}</option>`; }).join('') : '<option value="">No stock lines</option>';
+    const list = items(), q = String(qEl.value||'').toLowerCase().split(/\s+/).filter(Boolean);
+    const opts = [];
+    list.forEach((it,i)=>{
+      const p = state.masters.products.find(x=>x.code===it.code), name = p?p.name:(it.name||'');
+      const hay = (String(it.code)+' '+name).toLowerCase();
+      if(q.every(w=>hay.includes(w))) opts.push(`<option value="${i}">${escapeHtml(String(it.code))} - ${escapeHtml(name)} · MFD ${escapeHtml(fmtD(it.mfd)||'—')} · ${escapeHtml(String(it.qty))} ${escapeHtml(safeUomLabel(it.uom)||'')}</option>`);
+    });
+    lineEl.innerHTML = opts.length ? opts.join('') : `<option value="">${list.length?'No product matches your search':'Select a CNF first'}</option>`;
+    if(opts.length) lineEl.selectedIndex = 0;
+    cntEl.textContent = list.length ? `(${opts.length} of ${list.length})` : '';
   };
+  qEl.oninput = fill;
   const mode = ()=>{
     const q = fEl.value==='qty'; lbl.textContent = q ? 'Correct quantity' : 'Correct M.F.D.';
     nEl.type = q ? 'number' : 'date'; nEl.value=''; if(q){ nEl.min='0'; nEl.step='any'; nEl.removeAttribute('max'); } else { nEl.max=todayISO(); }
   };
-  cnfEl.onchange = fill; fEl.onchange = mode;
+  cnfEl.onchange = ()=>{ qEl.value=''; fill(); }; fEl.onchange = mode;
   btn.onclick = async ()=>{
     const list = items(), it = list[Number(lineEl.value)];
     const remark = String(rEl.value||'').replace(/\s+/g,' ').trim();
