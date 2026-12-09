@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-09.128';
+const APP_VERSION = '2026-12-09.129';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7880,16 +7880,16 @@ function srAnalysis_(){
       ded += d; nos += n;
       if(n > 0.5){
         const p = (state.masters.products||[]).find(x=>normalizeMaterialCode(x.code)===item);
-        unmatched.push([code, cnf?cnf.name:'(plant not in CNF list)', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
-          !sub ? 'CNF has no submitted stock' : have<=0 ? 'Product not in the CNF\'s submitted stock' : 'Billed more than the submitted stock',
+        unmatched.push([cnf?cnf.name:'(CNF code '+code+')', item, p?p.name:(reg.desc&&reg.desc[item])||'', Math.round(a*100)/100, Math.round(have*100)/100, Math.round(n*100)/100,
+          !sub ? 'CNF has not submitted any stock' : have<=0 ? 'CNF did not show this product in its stock' : 'CNF stock was less than the billing',
           ids.length>5 ? ids.slice(0,5).join(', ')+' +'+(ids.length-5)+' more' : ids.join(', ')]);
       }
     });
     const r2 = n=>Math.round(n*100)/100;
-    out.push([code, cnf?cnf.name:'(plant not in CNF list)', sub ? fmtDT(sub.timestamp)+' IST' : 'No submission', inv, r2(total), r2(after), r2(ded), r2(before), r2(nos),
-      !sub ? 'No stock submitted — nothing to deduct from' : inv===0 ? 'No invoices in the register' : (after<=0.0005 && before>0.0005) ? 'All billing is before the submission time — already in submitted stock' : nos>0.5 ? 'Part of the billing could not be deducted (see Billing Not Matched)' : 'OK']);
+    out.push([cnf?cnf.name:'(CNF code '+code+')', sub ? fmtDT(sub.timestamp)+' IST' : 'No stock submitted', r2(after), r2(ded), r2(nos),
+      !sub ? 'CNF has not submitted stock' : after<=0.0005 ? (before>0.0005 ? 'All billing was before the stock submission — nothing to reduce' : 'No billing after the stock submission') : nos>0.5 ? 'Some billing could not be reduced — see sheet "Billing Not Matched"' : 'All billing reduced from stock']);
   });
-  unmatched.sort((x,y)=>y[6]-x[6]);
+  unmatched.sort((x,y)=>y[5]-x[5]);
   return {out, unmatched};
 }
 function billingSheets_(){
@@ -7898,12 +7898,12 @@ function billingSheets_(){
   const modeTxt = reg.mode==='time' ? 'invoices after the submission time' : reg.mode==='onOrAfter' ? 'invoices from the stock date' : 'invoices after the stock date';
   const sub = `${reg.fileName} · invoices ${fmtD(reg.minD)} to ${fmtD(reg.maxD)} · counting ${modeTxt}`;
   return [
-    {name:'Billing Summary', title:'Sales Register — Billing Summary (CNF-wise)', subtitle:sub,
-     headers:['CNF Code','CNF Name','Stock Submitted On','Invoice Lines in Register','Billed in Register (kg)','Billed After Submission (kg)','Deducted from Stock (kg)','Billed Before Submission (kg)','Not Deducted — No Stock Line (kg)','Remark'],
-     widths:[10,28,22,12,14,14,14,14,16,60], wrapCols:[9], rows:a.out},
-    {name:'Billing Not Matched', title:'Sales Register — Billing Not Deducted', subtitle:sub+' · billing that could not be reduced from the CNF\'s submitted stock',
-     headers:['CNF Code','CNF Name','Product Code','Product Name','Billed After Submission (kg)','Submitted Stock (kg)','Not Deducted (kg)','Reason','Internal Invoice No.'],
-     widths:[10,28,12,40,14,14,14,38,34], wrapCols:[7,8], rows:a.unmatched.length ? a.unmatched : [['','','','No unmatched billing','','','','','']]},
+    {name:'Billing Summary', title:'Billing Summary — one line per CNF', subtitle:sub,
+     headers:['CNF Name','Stock Submitted On','Billed After Submission (kg)','Reduced from Stock (kg)','Could Not Reduce (kg)','What it means'],
+     widths:[30,22,16,16,16,62], wrapCols:[5], rows:a.out},
+    {name:'Billing Not Matched', title:'Billing Not Matched — billing that could not be reduced from stock', subtitle:sub,
+     headers:['CNF Name','Product Code','Product Name','Billed (kg)','Stock Shown by CNF (kg)','Could Not Reduce (kg)','Why','Invoice No.'],
+     widths:[30,12,40,12,16,16,40,30], wrapCols:[6,7], rows:a.unmatched.length ? a.unmatched : [['All billing was reduced from stock','','','','','','','']]},
   ];
 }
 function corrNotesHtml_(rows, F){
