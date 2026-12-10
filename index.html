@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-10.140';
+const APP_VERSION = '2026-12-10.144';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -1710,7 +1710,9 @@ function downloadSubmissionBackup(sub){
 // unsold, past expiry") that needs investigating before anything else.
 function recommendedAction(ageingCls, isBelowSafety){
   if(ageingCls==='expired') return 'Check Reason';
-  if(['ageing','critical','expiring'].includes(ageingCls)) return 'Needs Movement';
+  if(ageingCls==='critical') return 'Move Fast';   // dark-red "Ageing ▲": heading quickly towards Near Expiry
+  if(ageingCls==='expiring') return 'Clear Now';   // Near Expiry: the last window before expiry
+  if(ageingCls==='ageing') return 'Plan Movement';
   return '—';
 }
 // The action-oriented label for a safety-status value — 'low' is what
