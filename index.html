@@ -1107,7 +1107,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-10.144';
+const APP_VERSION = '2026-12-22.148';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2130,9 +2130,10 @@ function ageingStatusReason(status){
     return `${status.age}d old, past ${status.ageingOverrideDays}d threshold (self-life ${status.life}d)`;
   }
   const pct = Math.round(status.pct);
+  const r1 = x => Math.round(Number(x)*10)/10;   // e.g. 66.66666 -> 66.7
   const rangeFor = {
-    fresh: `>${t.fresh}%`, normal: `${t.normal}–${t.fresh}%`, ageing: `${t.ageing}–${t.normal}%`,
-    critical: `${t.critical}–${t.ageing}%`, expiring: `≤${t.critical}%`
+    fresh: `>${r1(t.fresh)}%`, normal: `${r1(t.normal)}–${r1(t.fresh)}%`, ageing: `${r1(t.ageing)}–${r1(t.normal)}%`,
+    critical: `${r1(t.critical)}–${r1(t.ageing)}%`, expiring: `≤${r1(t.critical)}%`
   }[status.cls] || '';
   return `${pct}% remaining (range ${rangeFor})`;
 }
@@ -3408,7 +3409,7 @@ function CnfDashboard(){
       const p = state.masters.products.find(pp=>pp.code===it.code);
       if(!p) return ''; // orphaned reference — product no longer in the master (e.g. after a full replace); skip rather than crash
       const st = ageingStatus(p, it.mfd);
-      return `<div class="attn-row attn-${st.cls}"><div class="an"><b>#${i+1} ${it.name}</b><div class="am">${it.code} · MFD ${fmtD(it.mfd)} · ${it.kgQty.toFixed(1)}kg · ${st.age}d old</div></div><span class="badge ${st.cls}">${st.label}</span></div>`;
+      return `<div class="attn-row attn-${st.cls}"><div class="an"><b>#${i+1} ${it.name}</b><div class="am">${it.code} · MFD ${fmtD(it.mfd)} · ${it.kgQty.toFixed(1)}kg · ${st.age}d old</div></div><span class="badge ${st.cls}">${ageShown_(st.label)}</span></div>`;
     }).join('')}
   </div>` : ''}
 
@@ -3969,7 +3970,7 @@ function CnfReports(){
         <td class="mono">${hasSap?it.sapQtyKg.toFixed(1):'—'}</td>
         <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `<span style="color:var(--red);font-size:11.5px;">${it.varianceReason||'(no reason given)'}</span>`}</td>
         <td class="mono dt">${fmtD(it.mfd)||'—'}</td><td class="mono">${st.age??'—'}</td>
-        <td><span class="badge ${st.cls}">${st.label}</span></td>
+        <td><span class="badge ${st.cls}">${ageShown_(st.label)}</span></td>
       </tr>`;
     }).join('')}
     </tbody>
@@ -4000,7 +4001,7 @@ function CnfLineDetailModal(){
     <div class="drow"><span>Stock Age</span><b>${st.age??'—'} days</b></div>
     <div class="drow"><span>Self-Life</span><b>${st.life??selfLifeFor(p)} days</b></div>
     <div class="drow"><span>Remaining Shelf Life</span><b style="color:${(st.remaining??0)<0?'var(--red)':'inherit'}">${st.remaining??'—'} days</b></div>
-    <div class="drow"><span>Status</span><b><span class="badge ${st.cls}">${st.label}</span></b></div>
+    <div class="drow"><span>Status</span><b><span class="badge ${st.cls}">${ageShown_(st.label)}</span></b></div>
     <div class="dgrp">Safety Stock</div>
     <div class="drow"><span>Safety Norm</span><b>${safetyStatus==='no-norm' ? `<span style="color:var(--ink-soft);">Not set for this line</span>` : `${safetyNorm} kg${item.safetyStockKg==null?` <span style="color:var(--ink-soft);font-size:11px;">(Product Master default — this submission's file had no Safety Stock figure)</span>`:''}`}</b></div>
     <div class="drow"><span>Current vs Norm</span><b style="color:${safetyStatus==='low'?'var(--red)':safetyStatus==='no-norm'?'#8a7d54':'inherit'}">${safetyStatus==='low'?'Replenishment Needed — short by '+(safetyNorm-item.kgQty).toFixed(1)+' kg':safetyStatus==='no-norm'?'No Safety Norm Set — cannot evaluate':'OK'}</b></div>
@@ -4941,7 +4942,7 @@ function AdminProducts(){
           <td class="mono">${p.code}</td><td>${p.name}</td><td class="mono">${p.packSize||'—'}</td><td>${p.category==='OTHERS'?'<span class="badge low">OTHERS — uncategorized</span>':p.category}</td><td class="mono">${p.defaultUOM}</td>
           <td class="mono">${p.bagToKg??'—'}</td><td class="mono">${p.pcToKg??'—'}</td><td class="mono">${pcPerBag(p)??'—'}</td>
           <td class="mono">${p.selfLifeOverride? p.selfLifeOverride+'d' : `<span style="color:var(--ink-soft)">inherits ${state.masters.categorySelfLife[p.category]}d</span>`}</td>
-          <td class="mono">${p.ageingDaysOverride? p.ageingDaysOverride+'d remaining' : `<span style="color:var(--ink-soft)">category default</span>`}</td>
+          <td class="mono">${p.ageingDaysOverride? 'after '+p.ageingDaysOverride+'d old' : `<span style="color:var(--ink-soft)">category default</span>`}</td>
           <td class="mono">${p.safetyStockKg}</td>
           <td><span data-removeproduct="${p.code}" title="Remove this product" style="cursor:pointer;color:var(--red);font-weight:700;">✕</span></td>
         </tr>`).join('') || `<tr><td colspan="13" style="text-align:center;padding:20px;">Nothing here 🎉</td></tr>`}
@@ -5288,7 +5289,14 @@ function generatedByLabel(){
 // genuinely valid .xlsx file that never triggers Excel's "format and
 // extension don't match, could be corrupted" warning the way an HTML file
 // wearing an .xls extension used to.
-async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, summaryTable, statusColIndex, statusColors, cellStyleFn, wrapCols, extraSheets, dataSheetName, colWidths}){
+function ws_mergeSpan_(ws, r1, r2, c){
+  ws.mergeCells(r1, c, r2, c);
+  const cell = ws.getCell(r1, c);
+  cell.alignment = Object.assign({}, cell.alignment||{}, {vertical:'middle', horizontal:'right'});
+  const b = {style:'thin', color:{argb:'FFBBBBBB'}};
+  cell.border = {top:b, bottom:b, left:b, right:b};
+}
+async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, summaryTable, statusColIndex, statusColors, cellStyleFn, wrapCols, extraSheets, dataSheetName, colWidths, mergeSpans}){
   const wb = new ExcelJS.Workbook();
   wb.creator = 'CFA Stock Audit';
   const genStamp = fmtDT(new Date());
@@ -5395,6 +5403,13 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
       if(c){ cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF'+c.bg.replace('#','')}}; cell.font = {bold:true, size:10, color:{argb:'FF'+c.fg.replace('#','')}}; }
     });
     r++;
+  });
+  // Vertical merges (e.g. one Approved / Pending / Order To Be Taken figure
+  // shared by all batch rows of the same product). Value + colour stay on the
+  // first row of the span, which is what Excel keeps when cells are merged.
+  (mergeSpans||[]).forEach(sp=>{
+    if(sp.to<=sp.from) return;
+    ws_mergeSpan_(wsData, firstDataRow+sp.from, firstDataRow+sp.to, sp.col+1);
   });
   (extraSheets||[]).forEach(sh=>{
     const ws = wb.addWorksheet(sh.name);
@@ -6616,16 +6631,37 @@ function buildMergedOrdersExportRows(rows, lookup){
     }
     return copy;
   });
-  // Order To Be Taken = KG − Approved Order − Pending Order. Always the KG column
-  // (Approved/Pending are in kg, so Entered Qty in any other UOM is never used).
-  const kgIdx = headers.indexOf('KG');
-  const outHeaders = headers.slice(), outRows = mergedRows.map(r=>r.slice());
+  // Order To Be Taken = (TOTAL KG of all batches of the product) − Approved Order − Pending Order.
+  // Approved/Pending are ONE figure per CNF + product, so they are subtracted ONCE from the
+  // product's total KG — never from each batch row separately (that double-counted the
+  // orders and showed false minus values). The three columns are merged down the batch
+  // rows of a product: the value sits in the first row of the group.
+  const kgIdx = headers.indexOf('KG'), subIdx = headers.indexOf('Submission ID');
+  const outHeaders = headers.slice();
   outHeaders[apprIdx] = 'Approved Order - Kg'; outHeaders[pendIdx] = 'Pending Order - Kg';
   const ordIdx = pendIdx + 1;
   outHeaders.splice(ordIdx, 0, 'Order To Be Taken');
-  outRows.forEach(r=>{ r.splice(ordIdx, 0, orderToBeTaken_(r[kgIdx], r[apprIdx], r[pendIdx])); });
+  const keyOf = r => String(r[cnfCodeIdx]).trim()+'||'+normalizeMaterialCode(r[prodCodeIdx])+'||'+(subIdx>-1?r[subIdx]:'');
+  const totMap = productTotalsMap_(rows);
+  const buckets = new Map();
+  mergedRows.forEach(r=>{ const k = keyOf(r); if(!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(r.slice()); });
+  const outRows = [], mergeSpans = [];
+  buckets.forEach(grp=>{
+    const start = outRows.length;
+    const own = grp.reduce((t,r)=>t+(Number(r[kgIdx])||0), 0);
+    const tv = totMap.get(String(grp[0][cnfCodeIdx]).trim()+'||'+normalizeMaterialCode(grp[0][prodCodeIdx]));
+    const totalKg = tv==null ? own : tv;
+    const appr = grp[0][apprIdx], pend = grp[0][pendIdx];
+    const ord = orderToBeTaken_(totalKg, appr, pend);
+    grp.forEach((r,i)=>{
+      r.splice(ordIdx, 0, i===0 ? ord : '');
+      if(i>0){ r[apprIdx] = ''; r[pendIdx] = ''; }
+      outRows.push(r);
+    });
+    if(grp.length>1) [apprIdx, pendIdx, ordIdx].forEach(c=>mergeSpans.push({col:c, from:start, to:start+grp.length-1}));
+  });
   const cellStyleFn = (ri, ci, val)=> ci===ordIdx && typeof val==='number' ? (val<0 ? {bg:'#fadbd8', fg:'#922b21', bold:true} : {bg:'#d5f5e3', fg:'#1e5b2b', bold:true}) : null;
-  return {headers: outHeaders, dataRows: outRows, statusColIndex: headers.indexOf('Ageing Status'), matched, unmatched, cellStyleFn};
+  return {headers: outHeaders, dataRows: outRows, statusColIndex: headers.indexOf('Ageing Status'), matched, unmatched, cellStyleFn, mergeSpans};
 }
 
 // Sends every active CNF's current report right now, on demand — the exact
@@ -7390,6 +7426,17 @@ function ordersFor_(cnfCode, productCode){
   const o = state.pendingOrdersOverride && state.pendingOrdersOverride.lookup[String(cnfCode).trim()+'||'+normalizeMaterialCode(productCode)];
   return {appr: o && o.approvedOrder!=null ? Number(o.approvedOrder)||0 : 0, pend: o && o.pendingOrder!=null ? Number(o.pendingOrder)||0 : 0};
 }
+// Total KG of ALL batches of a product per CNF (latest submission) — independent of the
+// Category / Status filters, so a hidden Fresh batch is still counted in Order To Be Taken.
+function productTotalsMap_(extraRows){
+  const m = new Map();
+  const add = r=>{ const k = String(r.cnf.code).trim()+'||'+normalizeMaterialCode(r.product.code); m.set(k, (m.get(k)||0) + (Number(r.item.kgQty)||0)); };
+  let rows = []; try{ rows = allCurrentStockRows('ALL'); }catch(e){}
+  rows.forEach(add);
+  const seen = new Set(rows.map(r=>r.cnf.code));
+  (extraRows||[]).filter(r=>!seen.has(r.cnf.code)).forEach(add);
+  return m;
+}
 const orderToBeTaken_ = (kg, appr, pend)=> Number(((Number(kg)||0) - (Number(appr)||0) - (Number(pend)||0)).toFixed(2));
 // pick-and-choose columns for the Batch-wise table; def = ticked by default
 const EML_COLS = [
@@ -7691,7 +7738,7 @@ function EmailReportCard(){
   const box = 'display:inline-flex;align-items:center;gap:5px;margin:3px 12px 3px 0;font-size:12.5px;white-space:nowrap;';
   return `<div class="panel-card">
     <h4>📧 Email Body Report — Stock (Colour, paste-ready)</h4>
-    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">✓ Orders file loaded (<b>${escapeHtml(state.pendingOrdersOverride.fileName)}</b>). Order To Be Taken = <b>KG − Approved − Pending</b> (always in KG). The Category / Status filters at the top apply here; choose CNFs below.</p>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">✓ Orders file loaded (<b>${escapeHtml(state.pendingOrdersOverride.fileName)}</b>). Order To Be Taken = <b>Product total KG (all batches) − Approved − Pending</b> (always in KG, calculated once per product). The Category / Status filters at the top apply here; choose CNFs below.</p>
     <div style="font-weight:600;font-size:12.5px;margin-top:6px;">Select CNFs <span style="font-weight:400;color:var(--ink-soft);">(tick = include, untick = exclude)</span></div>
     <div style="margin:4px 0;display:flex;gap:6px;flex-wrap:wrap;">
       <button class="btn" id="emlCnfAll" type="button">Select all</button>
@@ -8001,7 +8048,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
   const TD = 'border:1px solid #d5d9de;padding:3px 6px;font-size:12px;color:#1f2933;';
   const TH = 'border:1px solid #1f3a5f;padding:5px 7px;font-size:12px;font-weight:bold;background:#1f3a5f;color:#ffffff;text-align:left;'+F;
   const pillTd = (txt,c)=>`<td bgcolor="${c[0]}" style="${TD}background:${c[0]};color:${c[1]};font-weight:bold;text-align:center;">${E(txt)}</td>`;
-  const orderTd = (v,bg)=>{ const c = v<0?'#fadbd8':'#d5f5e3'; return `<td bgcolor="${c}" style="${TD}background:${c};text-align:right;font-weight:bold;">${E(kgf(v))}</td>`; };
+  const orderTd = (v,bg,rs,tot)=>{ const c = v<0?'#fadbd8':'#d5f5e3'; return `<td${rs>1?` rowspan="${rs}"`:''} bgcolor="${c}" valign="middle" style="${TD}background:${c};text-align:right;font-weight:bold;${rs>1?'vertical-align:middle;':''}">${E(kgf(v))}${tot!=null?`<div style="font-size:9px;font-weight:normal;color:#52606d;">of ${E(kgf(tot))} kg total</div>`:''}</td>`; };
   const kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:2});
   const th = emailTh_(), hasN = th.hasNormal;
   const cnt = {expired:0,expiring:0,critical:0,ageing:0,normal:0,fresh:0}, kgBy = {expired:0,expiring:0,critical:0,ageing:0,normal:0,fresh:0}; let totalKg=0;
@@ -8067,7 +8114,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + `<td width="8"></td>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #2e86c1;padding:5px 9px;font-size:11px;${F}"><b>Left (d)</b> = Shelf life &minus; Days since MFD</td>`
     + `<td width="8"></td>`
-    + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1e8449;padding:5px 9px;font-size:11px;${F}"><b>Order To Be Taken</b> = KG &minus; Approved &minus; Pending</td>`
+    + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1e8449;padding:5px 9px;font-size:11px;${F}"><b>Order To Be Taken</b> = Product total KG (all batches, even if not listed) &minus; Approved &minus; Pending</td>`
     + `</tr></table>`;
   if(mode==='summary'){
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
@@ -8080,6 +8127,8 @@ function buildEmailStockHtmlRaw_(rows, mode){
     });
     return h + `</table></div>`;
   }
+  const totMap_ = productTotalsMap_(groups.flatMap(g=>g.rows));
+  const totKg_ = (cnf, code, fb)=>{ const v = totMap_.get(String(cnf.code).trim()+'||'+normalizeMaterialCode(code)); return v==null ? fb : v; };
   const shownGroups = groups.map(g=>Object.assign({}, g, {allRows: g.rows, rows: g.rows.filter(emailShow_)})).map(g=>Object.assign(g,{kg: g.rows.reduce((t,r)=>t+r.item.kgQty,0)})).filter(g=>g.rows.length);
   const cols = mode==='product' ? null : emailCols_();
   const heads = mode==='product' ? ['Code','Product','Category','Total kg','Batches','Worst Ageing','Approved Order - Kg','Pending Order - Kg','Order To Be Taken'] : cols.map(c=>c.label);
@@ -8116,14 +8165,27 @@ function buildEmailStockHtmlRaw_(rows, mode){
         const od = ordersFor_(g.cnf.code, o.p.code);
         h += `<tr bgcolor="${bg}"><td bgcolor="${bg}" style="${TD}">${E(o.p.code)}</td><td bgcolor="${bg}" style="${TD}">${E(o.p.name)}</td><td bgcolor="${bg}" style="${TD}">${E(o.p.category)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(o.kg)}</td><td bgcolor="${bg}" style="${TD}text-align:center;">${o.n}</td>`
           + pillTd(o.worst.label, EML_AGE_COL[o.worst.cls]||['#bdc3c7','#2c2c2c'])
-          + `<td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.appr)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.pend)}</td>` + orderTd(orderToBeTaken_(o.kg,od.appr,od.pend)) + `</tr>`;
+          + `<td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.appr)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.pend)}</td>` + (()=>{ const T = totKg_(g.cnf,o.p.code,o.kg); return orderTd(orderToBeTaken_(T,od.appr,od.pend), null, 1, Math.abs(T-o.kg)>0.01 ? T : null); })() + `</tr>`;
       });
     }else{
-      g.rows.slice().sort((a,b)=>a.product.name.localeCompare(b.product.name)||String(a.item.mfd).localeCompare(String(b.item.mfd))).forEach((r,i)=>{
+      const sortedB = g.rows.slice().sort((a,b)=>a.product.name.localeCompare(b.product.name)||String(a.product.code).localeCompare(String(b.product.code))||String(a.item.mfd).localeCompare(String(b.item.mfd)));
+      // Batches of one product share ONE Approved / Pending / Order To Be Taken figure
+      // (total KG of the product − Approved − Pending), shown once with a merged cell.
+      const grpInfo = {};
+      sortedB.forEach(r=>{ const k=r.product.code; const o = grpInfo[k] || (grpInfo[k]={n:0,kg:0,seen:false}); o.n++; o.kg += Number(r.item.kgQty)||0; });
+      sortedB.forEach((r,i)=>{
         const bg = i%2 ? '#f4f6f8' : '#ffffff';
+        const gi = grpInfo[r.product.code], first = !gi.seen; gi.seen = true;
         h += `<tr bgcolor="${bg}">` + cols.map(c=>{
           const v = c.get(r);
           if(c.pill) return pillTd(v, c.pill(r)||['#bdc3c7','#2c2c2c']);
+          if(c.k==='appr'||c.k==='pend'||c.k==='order'){
+            if(!first) return '';
+            const od = ordersFor_(g.cnf.code, r.product.code);
+            const val = c.k==='appr' ? od.appr : c.k==='pend' ? od.pend : orderToBeTaken_(totKg_(g.cnf, r.product.code, gi.kg), od.appr, od.pend);
+            if(c.k==='order'){ const T = totKg_(g.cnf, r.product.code, gi.kg); return orderTd(val, bg, gi.n, Math.abs(T-gi.kg)>0.01 ? T : null); }
+            return `<td${gi.n>1?` rowspan="${gi.n}"`:''} bgcolor="${bg}" valign="middle" style="${TD}text-align:right;vertical-align:middle;">${E(kgf(val))}</td>`;
+          }
           if(c.order) return orderTd(v);
           const al = c.num||c.right ? 'text-align:right;' : c.center ? 'text-align:center;' : '';
           return `<td bgcolor="${bg}" style="${TD}${al}">${E(c.num ? kgf(v) : v)}</td>`;
@@ -10263,12 +10325,12 @@ function bindGlobal(){
       showToast('Fetching latest data from the server…');
       warnIfStale(await refreshBeforeExport());
       const rows = filteredRows();
-      const {headers, dataRows, statusColIndex, matched, unmatched, cellStyleFn} = buildMergedOrdersExportRows(rows, state.pendingOrdersOverride.lookup);
+      const {headers, dataRows, statusColIndex, matched, unmatched, cellStyleFn, mergeSpans} = buildMergedOrdersExportRows(rows, state.pendingOrdersOverride.lookup);
       const summaryRows = buildMisPivotSummaryRows(rows);
       const wb = await buildXlsxWorkbook({
         title: 'CNF Stock Export — Approved/Pending Orders Filled',
         subtitle: `Filtered view — ${rows.length} line(s) · orders from ${state.pendingOrdersOverride.fileName}`,
-        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_(),
+        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, mergeSpans, extraSheets: billingSheets_(),
       });
       await downloadRealXlsx(`cnf-stock-export-orders-filled-${todayISO()}`, wb);
       showToast(`✓ Report downloaded — ${matched} row(s) filled from the file${unmatched?`, ${unmatched} not listed in it (shown as 0)`:''}`);
