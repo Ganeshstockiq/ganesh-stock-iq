@@ -631,6 +631,11 @@ hr.hr{border:none;border-top:1px solid var(--line);margin:14px 0;}
      at all — this was a real, confirmed bug on desktop specifically,
      distinct from the mobile-only fix made earlier for the same symptom. */
 }
+.dmy-wrap{position:relative;display:inline-block;max-width:100%;}
+.fg .dmy-wrap{display:block;}
+.dmy-wrap > input[type=date]{color:transparent !important;width:100%;}
+.dmy-wrap > input[type=date]::-webkit-datetime-edit{color:transparent;}
+.dmy-lab{position:absolute;left:0;top:0;bottom:0;display:flex;align-items:center;pointer-events:none;white-space:nowrap;overflow:hidden;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <!-- SheetJS above is used only for READING uploaded SAP/import files — its
@@ -1828,7 +1833,7 @@ function buildDetailedReportRows(sub){
     ['CNF / CFA DETAILS',''],
     ['CNF / CFA Code', sub.cnfCode||''],
     ['CNF / CFA Name', sub.cnfName||''],
-    ['Stock Date', sub.date||''],
+    ['Stock Date', fmtD(sub.date)||''],
     ['Submission ID', sub.id||''],
     ['Audit By', auditByLabel(sub)],
     ['',''],
@@ -2518,7 +2523,7 @@ function userIdTaken_(id, exceptList){
   return (m.cnfs||[]).some(c=>String(c.code).toLowerCase()===t || String(c.userId||'').toLowerCase()===t)
     || ['adminUsers','misUsers','scUsers'].some(k=>(m[k]||[]).some(u=>String(u.userId).toLowerCase()===t));
 }
-function allCurrentStockRows(cnfFilterList){
+function allCurrentStockRows(cnfFilterList, raw){
   // one row per CNF x product, from each CNF's latest submission
   const rows = [];
   const cnfs = state.masters.cnfs.filter(c => cnfFilterList==='ALL' ? !isDemoCnf(c) : cnfFilterList.includes(c.code));
@@ -2533,6 +2538,7 @@ function allCurrentStockRows(cnfFilterList){
       rows.push({cnf, sub, item:it, product, ageStatus:st, safetyStatus});
     });
   });
+  if(raw){ rows._raw = true; return rows; }   // SAP vs physical comparison must use the stock exactly as the CNF entered it
   return applyBilling_(rows);
 }
 
@@ -3467,7 +3473,7 @@ function CnfSubmit(){
 
   return `
   <div class="date-strip">
-    <span style="font-family:var(--mono);font-size:12px;font-weight:600;background:#f2e8d0;border-radius:6px;padding:6px 10px;">📅 ${state.submitDate} — today</span>
+    <span style="font-family:var(--mono);font-size:12px;font-weight:600;background:#f2e8d0;border-radius:6px;padding:6px 10px;">📅 ${fmtD(state.submitDate)} — today</span>
   </div>
 
   <div class="sap-banner">
@@ -3550,7 +3556,7 @@ function SapUploadGate(){
   }
   return `
   <div class="date-strip">
-    <span style="font-family:var(--mono);font-size:12px;font-weight:600;background:#f2e8d0;border-radius:6px;padding:6px 10px;">📅 ${state.submitDate} — today</span>
+    <span style="font-family:var(--mono);font-size:12px;font-weight:600;background:#f2e8d0;border-radius:6px;padding:6px 10px;">📅 ${fmtD(state.submitDate)} — today</span>
   </div>
   <div class="sap-gate">
     <div class="sap-gate-icon">📤</div>
@@ -3991,7 +3997,7 @@ function CnfHistory(){
   // deleted server-side, only this view is scoped).
   const now = new Date();
   const monthStart = localDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
-  const monthLabel = now.toLocaleDateString('en-IN', {month:'long', year:'numeric'});
+  const monthLabel = fmtD(localDateISO(now)).slice(3);   // MM-YYYY
   const subs = state.submissions.filter(s=>s.cnfCode===state.cnfUser.code && s.date>=monthStart).sort((a,b)=>new Date(b.timestamp)-new Date(a.timestamp));
   return `<div class="section-title">Submission History <span class="num">${subs.length}</span> <span style="font-family:var(--mono);font-size:10px;color:var(--ink-soft);font-weight:400;">${monthLabel} · click Export on any date to download that day's full stock report</span></div>
   ${subs.map(s=>`
@@ -4169,7 +4175,7 @@ function CnfFinalModal(){
   return `<div class="modal-bg center" id="finalModalBg"><div class="modal">
     <h3>Confirm Final Submission</h3>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">Review before locking today's physical stock position.</p>
-    <div class="confirm-row"><span>Stock Date</span><b>${state.submitDate}</b></div>
+    <div class="confirm-row"><span>Stock Date</span><b>${fmtD(state.submitDate)}</b></div>
     <div class="confirm-row"><span>CNF</span><b>${state.cnfUser.name} (${state.cnfUser.code})</b></div>
     <div class="confirm-row"><span>SAP Current Stock File</span><b>${state.sapUpload?state.sapUpload.fileName:'—'}</b></div>
     <div class="confirm-row"><span>Products with SAP Stock &gt; 0</span><b>${state.sapUpload?state.sapUpload.rows.filter(r=>r.currentStockKg>0).length:0}</b></div>
@@ -4949,7 +4955,7 @@ function AdminApi(){
   <div class="panel-card">
     <h4>Master Data Sync <span style="font-family:var(--mono);font-size:9px;color:var(--wheat-dim);text-transform:none;letter-spacing:0;font-weight:400;">for speed, CNFs/Admin/MIS don't re-pull this on every screen</span></h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">CNFs, product list, categories, and self-life settings are cached on each device and treated as static — nobody waits on a network fetch just to see their dashboard. This device refreshes that cache automatically in the background at most once every 6 hours. Force it now if you've just made changes Admin needs everyone to see immediately (e.g. adding a CNF or product).</p>
-    <div class="drow" style="border:none;padding:4px 0;"><span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);text-transform:uppercase;">Last synced</span><b style="font-family:var(--mono);font-size:13px;">${lsGet('masterSyncedAt') ? new Date(Number(lsGet('masterSyncedAt'))).toLocaleString('en-IN') : 'never'}</b></div>
+    <div class="drow" style="border:none;padding:4px 0;"><span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);text-transform:uppercase;">Last synced</span><b style="font-family:var(--mono);font-size:13px;">${lsGet('masterSyncedAt') ? fmtDT(new Date(Number(lsGet('masterSyncedAt')))) : 'never'}</b></div>
     <div class="small-btn-row" style="margin-top:8px;">
       <button class="btn btn-dark btn-sm" id="btnForceSync" ${state.backendConnected?'':'disabled title="Connect a backend first"'}>⟳ Sync Now</button>
       <button class="btn btn-ghost btn-sm" id="btnClearCacheAdmin">🗑 Clear Cached Data on This Device</button>
@@ -4985,7 +4991,7 @@ function AdminCnfs(){
             <td class="mono">${c.code}</td><td>${c.name}</td><td class="mono">${c.userId}</td><td>${c.location}</td>
             <td><input type="email" data-emailcnf="${c.code}" value="${c.email||''}" placeholder="cnf@example.com" style="width:150px;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:5px 7px;border-radius:6px;font-family:var(--mono);font-size:11px;"></td>
             <td><span class="badge ${c.status==='Active'?'ok':'low'}">${c.status}</span></td>
-            <td class="mono">${sub?sub.date:'—'}</td>
+            <td class="mono">${sub?fmtD(sub.date):'—'}</td>
             <td class="mono"><input type="number" min="1" data-freqcnf="${c.code}" value="${c.submissionFrequencyDays||7}" style="width:56px;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:5px 7px;border-radius:6px;font-family:var(--mono);"></td>
             <td>${cadence.neverSubmitted?`<span class="badge low">Never submitted</span>`:cadence.overdue?`<span class="badge low">${cadence.days}d overdue</span>`:`<span class="badge ok">On time</span>`}</td>
             <td class="small-btn-row">
@@ -5289,7 +5295,7 @@ function buildReportRows(){
     safetyNorm:safetyNormFor(r.item, r.product), safetyStatus:safetyStatusLabel(r.safetyStatus),
     safetyShortfall: r.safetyStatus==='low' ? (safetyNormFor(r.item,r.product)-r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '',
     sapQtyKg:r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', varianceReason:tidyReason_(r.item.varianceReason),
-    stockDate:r.sub.date, submissionId:r.sub.id, submittedBy:submittedByText(r.sub)
+    stockDate:fmtD(r.sub.date), submissionId:r.sub.id, submittedBy:submittedByText(r.sub)
   }));
 }
 
@@ -6276,7 +6282,7 @@ function MisOverview(){
         const bs = crows.filter(r=>r.safetyStatus==='low').length;
         const distinctProducts = new Set(crows.map(r=>r.product.code)).size;
         return `<tr data-cnfrow="${c.code}"><td>${c.name}</td><td class="mono">${c.code}</td><td class="mono">${distinctProducts}</td><td class="mono">${crows.length}</td><td class="mono">${kg.toFixed(0)}</td>
-          <td class="mono" style="color:${ag?'var(--orange)':'inherit'}">${ag}</td><td class="mono" style="color:${bs?'var(--red)':'inherit'}">${bs}</td><td class="mono">${sub?sub.date:'—'}</td>
+          <td class="mono" style="color:${ag?'var(--orange)':'inherit'}">${ag}</td><td class="mono" style="color:${bs?'var(--red)':'inherit'}">${bs}</td><td class="mono">${sub?fmtD(sub.date):'—'}</td>
           <td>${cadence.neverSubmitted?`<span class="badge low">Never</span>`:cadence.overdue?`<span class="badge low">${cadence.days}d overdue</span>`:`<span class="badge ok">On time</span>`}</td></tr>`;
       }).join('')}
       </tbody>
@@ -6497,7 +6503,7 @@ function MisMovement(){
   </div>
 
   <div class="panel-card">
-    <h4>Month-over-Month <span style="font-family:var(--mono);font-size:9px;color:var(--wheat-dim);text-transform:none;letter-spacing:0;font-weight:400;">${new Date(thisMonthStart+'T00:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})} vs ${new Date(lastMonthStart+'T00:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</span></h4>
+    <h4>Month-over-Month <span style="font-family:var(--mono);font-size:9px;color:var(--wheat-dim);text-transform:none;letter-spacing:0;font-weight:400;">${fmtD(thisMonthStart).slice(3)} vs ${fmtD(lastMonthStart).slice(3)}</span></h4>
     <div class="tablewrap"><table class="dtable">
       <thead><tr><th>CNF</th><th class="mono">Code</th><th class="mono">This Month Submits</th><th class="mono">This Month kg</th><th class="mono">Last Month Submits</th><th class="mono">Last Month kg</th><th class="mono">Change</th><th>Trend</th></tr></thead>
       <tbody>
@@ -6583,6 +6589,7 @@ function MisExport(){
   ${CorrectionCard_()}
   ${SubmitterFixCard_()}
   ${EmailReportCard()}
+  ${VarianceReportCard_()}
   ${CmpEmailCard_()}
 
   <div class="panel-card">
@@ -6618,7 +6625,7 @@ function MisExport(){
         <option value="chain" ${compareRange().baseline==='chain'?'selected':''}>Step by step — each submission vs the one before it</option>
       </select></div>
     </div>
-    <div style="font-size:12px;color:var(--ink-soft);margin-top:8px;font-family:var(--mono);">Will compare submissions dated: <b>${(()=>{const r=effectiveCompareRange(compareRange()); return r.from===r.to ? r.from : r.from+' → '+r.to;})()}</b></div>
+    <div style="font-size:12px;color:var(--ink-soft);margin-top:8px;font-family:var(--mono);">Will compare submissions dated: <b>${(()=>{const r=effectiveCompareRange(compareRange()); return r.from===r.to ? fmtD(r.from) : fmtD(r.from)+' → '+fmtD(r.to);})()}</b></div>
     <button class="btn btn-primary" id="btnExportCompare" style="margin-top:12px;">⬇ Download Comparison Report</button>
     <button class="btn btn-dark" id="btnExportCnfRisk" style="margin-top:12px;margin-left:8px;" title="Uses the period, CNF and 'compare against' choices above">⬇ CNF-wise Summary (Comparison + Ageing)</button>
     <div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">The <b>CNF-wise Summary</b> is a management view in one file: every CNF/CFA with a High / Medium / Low risk rating, its ageing split in kg (Expired, Near Expiry, Critical, Ageing), its comparison flags, the reason and the action required — plus detail sheets for ageing lines and flagged entries. It uses the period, CNF and "compare against" choices above.</div>
@@ -7203,7 +7210,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
         const low = product && safetyStatusFor(it, product)==='low';
         if(low) st.belowSafety++;
         if(it.mfd && ['expired','expiring','critical','ageing'].includes(a.cls)){
-          st.aged.push({cls:a.cls, label:a.label, row:[name, code, it.code, product?product.name:(it.name||''), product?product.category:(it.category||''), it.mfd, a.age??'', a.remaining??'', kg1(kg), ageingStatusCell(a), recommendedAction(a.cls, low), sub.date]});
+          st.aged.push({cls:a.cls, label:a.label, row:[name, code, it.code, product?product.name:(it.name||''), product?product.category:(it.category||''), fmtD(it.mfd), a.age??'', a.remaining??'', kg1(kg), ageingStatusCell(a), recommendedAction(a.cls, low), fmtD(sub.date)]});
         }
       });
     }
@@ -7238,7 +7245,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
   per.sort((a,b)=> rank[a.rating]-rank[b.rating] || b.atRiskKg-a.atRiskKg || (b.cs.High-a.cs.High) || String(a.st.code).localeCompare(String(b.st.code),undefined,{numeric:true}));
 
   const headers = ['Risk Rating','CNF Name','CNF Code','Submissions in Period','Last Submission','Days Since Last','Products Held','Total Stock (kg)','Expired (kg)','Near Expiry (kg)','Ageing ▲ (kg)','Ageing (kg)','Normal / Fresh (kg)','No MFD (kg)','At-Risk % (Expired+Near Expiry+Critical)','Lines Below Safety','Compared Products','High Flags','Medium Flags','Low Flags','Main Comparison Issues','Why this rating','Action Required'];
-  const rows = per.map(x=>[x.rating, x.st.name, x.st.code, x.st.nSubs, x.st.lastDate||'—', x.st.daysSince, x.st.products.size, kg1(x.st.total), kg1(x.st.kg.expired), kg1(x.st.kg.expiring), kg1(x.st.kg.critical), kg1(x.st.kg.ageing), kg1(x.st.kg.ok), kg1(x.st.kg.nomfd), x.st.total>0 ? Number(x.atRiskPct.toFixed(1)) : '', x.st.belowSafety, x.pairs, x.cs.High, x.cs.Medium, x.cs.Low, x.topTypes||'—', x.why.join('; ')||'—', x.action]);
+  const rows = per.map(x=>[x.rating, x.st.name, x.st.code, x.st.nSubs, (x.st.lastDate?fmtD(x.st.lastDate):'—'), x.st.daysSince, x.st.products.size, kg1(x.st.total), kg1(x.st.kg.expired), kg1(x.st.kg.expiring), kg1(x.st.kg.critical), kg1(x.st.kg.ageing), kg1(x.st.kg.ok), kg1(x.st.kg.nomfd), x.st.total>0 ? Number(x.atRiskPct.toFixed(1)) : '', x.st.belowSafety, x.pairs, x.cs.High, x.cs.Medium, x.cs.Low, x.topTypes||'—', x.why.join('; ')||'—', x.action]);
   const sum = i => per.reduce((t,x)=>t+(Number(rows[per.indexOf(x)][i])||0),0);
   const totTotal = sum(7), totRisk = sum(8)+sum(9)+sum(10);
   rows.push(['TOTAL','All CNFs shown','', sum(3), '', '', '', kg1(totTotal), kg1(sum(8)), kg1(sum(9)), kg1(sum(10)), kg1(sum(11)), kg1(sum(12)), kg1(sum(13)), totTotal>0 ? Number((totRisk/totTotal*100).toFixed(1)) : '', sum(15), sum(16), sum(17), sum(18), sum(19), '', '', '']);
@@ -7264,7 +7271,7 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
   allAged.forEach(a=> agedStyles.push(a.row.map((_,i)=> i===9 ? {bg:AGE_UI[a.cls].bg, fg:AGE_UI[a.cls].fg, bold:true} : null)));
   const agingSheet = {
     name:'Ageing Detail', title:'Ageing Detail — every product line that is Expired, Near Expiry or Ageing',
-    subtitle:`Stock as held at the end of ${fromDate===toDate?fromDate:fromDate+' to '+toDate} (each product from its latest submission in the period) · ageing calculated as of ${today} · worst first`,
+    subtitle:`Stock as held at the end of ${fromDate===toDate?fmtD(fromDate):fmtD(fromDate)+' to '+fmtD(toDate)} (each product from its latest submission in the period) · ageing calculated as of ${fmtD(today)} · worst first`,
     headers:['CNF Name','CNF Code','Product Code','Product Name','Category','MFD','Stock Age (d)','Remaining Shelf Life (d)','Stock (kg)','Ageing Status','Action','Submission Date'],
     rows: allAged.map(a=>a.row), styles: agedStyles, widths:[22,10,13,36,16,12,12,14,12,48,16,14], wrapCols:[9],
   };
@@ -7283,10 +7290,10 @@ function buildCnfSummaryReport(inRange, fromDate, toDate, pool, cnfLabel, opts){
   const worst = per.filter(x=>x.rating==='High Risk').slice(0,5);
   const summaryRows = [
     ['REPORT BASIS',''],
-    ['Submissions dated', fromDate===toDate ? fromDate : `${fromDate}  to  ${toDate}`],
+    ['Submissions dated', fromDate===toDate ? fmtD(fromDate) : `${fmtD(fromDate)}  to  ${fmtD(toDate)}`],
     ['CNF / CFA', cnfLabel||'All CNFs'],
     ['Comparison', opts.baseline==='within' ? 'Latest submission vs the one before it, both inside the period' : opts.baseline==='chain' ? 'Each submission vs the one right before it' : 'Latest submission in the period vs the CNF/CFA\'s last submission before it'],
-    ['Ageing', `Stock held at the end of the period (each product from its latest submission in the period), ageing status as of ${today}`],
+    ['Ageing', `Stock held at the end of the period (each product from its latest submission in the period), ageing status as of ${fmtD(today)}`],
     ['Data source', opts.histOk===false ? '⚠ SERVER HISTORY NOT LOADED — built only from submissions already on this device. Press Sync and download again.' : 'Full submission history loaded from the server'],
     ['',''],
     ['AT A GLANCE',''],
@@ -7436,7 +7443,7 @@ function buildScAuditReport(sel, allSubs){
 function noSubsMessage(sel, histOk){
   const dates = state.submissions.filter(x=>sel.cnf==='ALL' || String(x.cnfCode)===String(sel.cnf)).map(x=>x.date).filter(Boolean).sort();
   const span = dates.length ? `${dates.length} submission(s) are loaded, dated ${dates[0]} to ${dates[dates.length-1]}` : 'no submissions are loaded at all';
-  return `No submissions between ${sel.from} and ${sel.to} — ${span}.${histOk?'':' The server history could NOT be fetched just now (try Sync, then retry).'} Widen the date range.`;
+  return `No submissions between ${fmtD(sel.from)} and ${fmtD(sel.to)} — ${span}.${histOk?'':' The server history could NOT be fetched just now (try Sync, then retry).'} Widen the date range.`;
 }
 async function loadHistoryForReport(){
   // The full history is large; give the server real time, and try once more before giving up.
@@ -7580,7 +7587,7 @@ function productTotalsMap_(extraRows){
 const orderToBeTaken_ = (kg, appr, pend)=> Number(((Number(kg)||0) - (Number(appr)||0) - (Number(pend)||0)).toFixed(2));
 // pick-and-choose columns for the Batch-wise table; def = ticked by default
 const EML_COLS = [
-  {k:'date',    label:'Stock Date',          def:false, get:r=>r.sub.date, center:true},
+  {k:'date',    label:'Stock Date',          def:false, get:r=>fmtD(r.sub.date), center:true},
   {k:'cnfname', label:'CNF Name',            def:false, get:r=>r.cnf.name},
   {k:'cnfcode', label:'CNF Code',            def:false, get:r=>r.cnf.code, center:true},
   {k:'code',    label:'Product Code',        def:true,  get:r=>r.product.code},
@@ -7593,7 +7600,7 @@ const EML_COLS = [
   {k:'bageq',   label:'BAG Equiv',           def:false, get:r=>r.product.bagToKg ? bagEquivDisplay(r.item.kgQty, r.product) : '', right:true},
   {k:'pckg',    label:'1 PC = KG (fixed)',   def:false, get:r=>r.product.pcToKg||'', right:true},
   {k:'pceq',    label:'PC Equiv',            def:false, get:r=>r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '', right:true},
-  {k:'mfd',     label:'MFD',                 def:true,  get:r=>r.item.mfd||''},
+  {k:'mfd',     label:'MFD',                 def:true,  get:r=>fmtD(r.item.mfd)||''},
   {k:'age',     label:'Stock Age (d)',       def:false, get:r=>r.ageStatus.age??'', center:true},
   {k:'life',    label:'Self-Life (d)',       def:false, get:r=>r.ageStatus.life??'', center:true},
   {k:'left',    label:'Remaining Shelf Life (d)', def:true, get:r=>r.ageStatus.remaining??'', center:true},
@@ -7904,6 +7911,7 @@ function EmailReportCard(){
         return f('emlThNe','Near Expiry up to %',e.critical)+f('emlThCr','Ageing ▲ up to %',e.ageing)+f('emlThAg','Ageing up to %',e.normal)+f('emlThNm','Normal up to % (optional)',e.hasNormal?e.fresh:'','not used')+`<button class="btn" id="emlThReset" type="button">Reset bands</button>`; })()}
     </div>
     <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">Defaults follow Admin → Ageing Status Thresholds (40 / 60 / 70). Change them here only for this e-mail. Leave <b>Normal</b> empty to drop it from the report; enter a value above the Ageing limit to bring it back.</div>
+    <label style="display:flex;align-items:flex-start;gap:7px;margin-top:12px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:6px;font-size:12.5px;"><input type="checkbox" id="emlVar" ${state.emailVar?'checked':''} style="margin-top:2px;"><span><b>Include "SAP Stock vs Physical Stock Mismatch"</b> in this email<br><span style="color:var(--ink-soft);font-size:11.5px;">Adds the mismatch cards, Top 5 CNFs and the CNF-wise mismatch tables. Off = the stock email stays as before. For a separate mismatch email use the card below.</span></span></label>
     <div class="filters" style="margin-top:8px;">
       <div class="fg"><label>Detail level</label><select id="emlMode">
         <option value="batch">Batch-wise (every MFD line)</option>
@@ -8175,7 +8183,14 @@ function varKind_(reason, diff){
 }
 function varKindFromLabel_(label){ return VAR_ORDER.find(k=>VAR_KINDS[k].label===label) || null; }
 // One record per CNF + product that differs from SAP (or was marked not received / wrong product).
+// Billing-adjusted rows would shrink / drop lines, which corrupts a SAP-vs-physical comparison, so rebuild from the raw submissions.
+function varSourceRows_(rows){
+  const reg = state.salesReg;
+  if(!rows || !rows.length || rows._raw || !reg || !reg.apply) return rows;
+  return allCurrentStockRows(Array.from(new Set(rows.map(r=>r.cnf.code))), true);
+}
 function varianceRecords_(rows){
+  rows = varSourceRows_(rows);
   const m = new Map();
   (rows||[]).forEach(r=>{
     const it = r.item, key = r.cnf.code+'||'+r.product.code;
@@ -8261,8 +8276,8 @@ function varChipHtml_(reason, diff){
 function varianceSheets_(rows){
   const recs = varianceRecords_(rows);
   if(!recs.length) return [];
-  const sh = {name:'Variance Report', title:'SAP Stock vs Physical Stock Mismatch', subtitle:'Grouped by type with subtotals · variance = entered − SAP (negative = short)',
-    headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP (kg)','Entered (kg)','Variance (kg)','Type','Reason'],
+  const sh = {name:'Variance Report', title:'SAP Stock vs Physical Stock Mismatch', subtitle:'Grouped by type with subtotals · mismatch = Physical Stock − SAP Stock (negative = short)',
+    headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP Stock (kg)','Physical Stock (kg)','Mismatch (kg)','Type','Reason'],
     widths:[26,10,12,40,14,12,12,13,20,60], wrapCols:[9], rows:[], styles:[]};
   const push = (row, st)=>{ sh.rows.push(row); sh.styles.push(st||null); };
   const fm = n=>Math.round(n*100)/100;
@@ -8285,11 +8300,11 @@ function varianceSheets_(rows){
 function varianceSummaryRows_(rows){
   const recs = varianceRecords_(rows); if(!recs.length) return [];
   const sb = varSubtotals_(recs), fm = n=>Math.round(n*10)/10;
-  const out = [['VARIANCE vs SAP (kg)',''],
+  const out = [['SAP STOCK VS PHYSICAL STOCK MISMATCH (KG)',''],
     [`TOTAL MISMATCH — ${sb.n} product${sb.n===1?'':'s'}`, fm(sb.gross), {bg:'#2c3e50', fg:'#ffffff', bold:true, size:12}]];
   VAR_ORDER.forEach(k=>{ const K = VAR_KINDS[k];
     out.push([`${K.label.toUpperCase()} — ${sb.t[k].n} product${sb.t[k].n===1?'':'s'}`, sb.t[k].n ? fm(sb.t[k].kg) : 0, sb.t[k].n ? {bg:K.bg, fg:K.fg, bold:true, size:11.5} : {bg:'#f4f6f7', fg:'#9aa5b1', size:11}]); });
-  out.push(['Net (Entered − SAP)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
+  out.push(['Net (Physical − SAP Stock)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
   if(sb.noReason) out.push(['⚠ Differences with NO reason (products)', sb.noReason, {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5}]);
   out.push(['Product-wise list: see sheet "Variance Report"','']);
   out.push(['','']);
@@ -8300,10 +8315,10 @@ function varianceEmailHtml_(recs, E, F, withCnfTable){
   const sb = varSubtotals_(recs), kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:1});
   const bd = 'border:2px solid #ffffff;';
   const cards = [
-    {name:'Total Mismatch', head:'#2c3e50', bg:'#dfe4ea', fg:'#14212e', kg:sb.gross, n:sb.n, rule:'All differences vs SAP', always:true},
+    {name:'Total Mismatch', head:'#2c3e50', bg:'#dfe4ea', fg:'#14212e', kg:sb.gross, n:sb.n, rule:'SAP vs Physical Stock', always:true},
     ...VAR_ORDER.map(k=>({name:VAR_KINDS[k].label, head:VAR_KINDS[k].head, bg:VAR_KINDS[k].bg, fg:VAR_KINDS[k].fg, kg:sb.t[k].kg, n:sb.t[k].n,
-      rule:{short:'Entered less than SAP', excess:'Entered more than SAP', damage:'Damaged stock', notrecv:'In SAP, not received', wrong:'Another product came'}[k]})),
-    {name:'Net (Entered − SAP)', head:'#566573', bg:'#e8ecef', fg:'#1f2933', kg:sb.net, n:null, rule:'Short is negative', net:true}
+      rule:{short:'Physical less than SAP', excess:'Physical more than SAP', damage:'Damaged stock', notrecv:'In SAP, not received', wrong:'Another product came'}[k]})),
+    {name:'Net (Physical − SAP)', head:'#566573', bg:'#e8ecef', fg:'#1f2933', kg:sb.net, n:null, rule:'Short is negative', net:true}
   ];
   const row = fn=>'<tr>'+cards.map(fn).join('')+'</tr>';
   let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:10px 0 0 0;"><tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #c0392b;padding:5px 10px;font-size:12px;font-weight:bold;${F}">SAP Stock vs Physical Stock Mismatch (all quantities in kg)${sb.noReason?` <span style="color:#c0392b;font-weight:bold;">&nbsp;&middot;&nbsp;${sb.noReason} product${sb.noReason===1?'':'s'} without a reason</span>`:''}</td></tr></table>`
@@ -8346,7 +8361,7 @@ function varianceCnfHtml_(recs, E, F){
   const kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:1});
   const TD = `border:1px solid #d5d9de;padding:3px 6px;font-size:12px;color:#1f2933;${F}`;
   const th = (x,al)=>`<td bgcolor="#5d6d7e" style="background:#5d6d7e;color:#ffffff;padding:4px 6px;border:1px solid #5d6d7e;font-size:11px;font-weight:bold;text-align:${al||'left'};${F}">${x}</td>`;
-  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:4px 0 0 0;"><tr><td colspan="7" bgcolor="#34495e" style="background:#34495e;color:#ffffff;padding:5px 8px;font-size:12px;font-weight:bold;${F}">Variance vs SAP</td></tr><tr>${th('Product Code')}${th('Product Name')}${th('SAP kg','right')}${th('Entered kg','right')}${th('Variance kg','right')}${th('Type')}${th('Reason')}</tr>`;
+  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:4px 0 0 0;"><tr><td colspan="7" bgcolor="#34495e" style="background:#34495e;color:#ffffff;padding:5px 8px;font-size:12px;font-weight:bold;${F}">SAP Stock vs Physical Stock</td></tr><tr>${th('Product Code')}${th('Product Name')}${th('SAP Stock kg','right')}${th('Physical Stock kg','right')}${th('Mismatch kg','right')}${th('Type')}${th('Reason')}</tr>`;
   VAR_ORDER.forEach(k=>{
     const list = recs.filter(o=>o.kind===k); if(!list.length) return; const K = VAR_KINDS[k];
     list.sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).forEach(o=>{
@@ -8450,11 +8465,11 @@ function buildEmailStockHtmlRaw_(rows, mode){
       + `</table>`;
   };
   let h = `<div style="${F}color:#1f2933;background:#ffffff;">`
-    + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;${F}width:100%;"><tr><td bgcolor="#1f3a5f" style="background:#1f3a5f;color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">CNF Stock Report &mdash; ${E(todayISO())} <span style="font-size:11px;font-weight:normal;">(all quantities in kg)</span></td></tr></table>`
+    + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;${F}width:100%;"><tr><td bgcolor="#1f3a5f" style="background:#1f3a5f;color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">CNF Stock Report &mdash; ${E(fmtD(todayISO()))} <span style="font-size:11px;font-weight:normal;">(all quantities in kg)</span></td></tr></table>`
     + corrNotesHtml_(rows, F)
     + salesNoteHtml_(F)
     + cardsHtml_()
-    + varianceEmailHtml_(varianceRecords_(rows), E, F, groups.length>1)
+    + (state.emailVar ? varianceEmailHtml_(varianceRecords_(rows), E, F, groups.length>1) : '')
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:2px 0 10px 0;"><tr>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1f3a5f;padding:5px 9px;font-size:11px;${F}"><b>Left %</b> (shelf life left) = (Shelf life &minus; Days since MFD) &divide; Shelf life &times; 100</td>`
     + `<td width="8"></td>`
@@ -8462,7 +8477,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + `<td width="8"></td>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1e8449;padding:5px 9px;font-size:11px;${F}"><b>Order To Be Taken</b> = Product total KG (all batches, even if not listed) &minus; Approved &minus; Pending</td>`
     + `</tr></table>`;
-  const varAll_ = varianceRecords_(rows);
+  const varAll_ = state.emailVar ? varianceRecords_(rows) : [];   // per-CNF mismatch tables only when the option is ticked
   if(mode==='summary'){
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
       + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Ageing ▲','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}</tr>`;
@@ -8488,15 +8503,27 @@ function buildEmailStockHtmlRaw_(rows, mode){
     const per = {};
     g.allRows.forEach(r=>{ const k=r.ageStatus.cls; if(!RISK.some(x=>x[0]===k)) return; const o = per[k] || (per[k]={tot:0,cats:{}}); const c = r.product.category||'Other'; o.tot += r.item.kgQty; o.cats[c] = (o.cats[c]||0) + r.item.kgQty; });
     const bd = 'border:2px solid #ffffff;';
-    let t = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;"><tr>`;
-    RISK.forEach(([k,lab])=>{ const col = EML_AGE_COL[k]; const o = per[k];
-      t += `<td width="25%" bgcolor="${col[0]}" style="background:${col[0]};color:${col[1]};${bd}padding:4px 8px;font-size:12px;font-weight:bold;${F}">${lab}${o?` &nbsp;<span style="font-weight:normal;font-size:11px;">${kg0(o.tot)} kg</span>`:''}</td>`; });
+    // 5th box (only when the mismatch option is ticked AND this CNF has stock short / missing vs SAP): category-wise kg
+    const sh = {tot:0,cats:{}};
+    varAll_.filter(o=>o.cnf.code===g.cnf.code && o.diff<-VARIANCE_TOLERANCE_KG).forEach(o=>{ const c = o.category||'Other'; const v = Math.abs(o.diff); sh.tot += v; sh.cats[c] = (sh.cats[c]||0) + v; });
+    const hasShort = sh.tot>0;
+    // column widths follow the content: an empty status ("none") stays narrow, the rest share the remaining width
+    const cols_ = RISK.map(([k])=>!!per[k]).concat(hasShort?[true]:[]);
+    const nEmpty = cols_.filter(x=>!x).length, nFull = cols_.length - nEmpty, EMPTY_W = 9;
+    const Wof = i=> cols_[i] ? (Math.floor((100 - nEmpty*EMPTY_W)/Math.max(nFull,1)*10)/10)+'%' : EMPTY_W+'%';
+    let t = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;table-layout:fixed;"><tr>`;
+    RISK.forEach(([k,lab],ci)=>{ const col = EML_AGE_COL[k]; const o = per[k];
+      t += `<td width="${Wof(ci)}" bgcolor="${col[0]}" style="background:${col[0]};color:${col[1]};${bd}padding:4px 8px;font-size:12px;font-weight:bold;${F}">${lab}${o?` &nbsp;<span style="font-weight:normal;font-size:11px;">${kg0(o.tot)} kg</span>`:''}</td>`; });
+    if(hasShort) t += `<td width="${Wof(RISK.length)}" bgcolor="#1b4f72" style="background:#1b4f72;color:#ffffff;${bd}padding:4px 8px;font-size:12px;font-weight:bold;${F}">Stock Missing &nbsp;<span style="font-weight:normal;font-size:11px;">${kg0(sh.tot)} kg</span></td>`;
     t += `</tr><tr>`;
-    RISK.forEach(([k])=>{ const o = per[k]; const tint = CARD_TINT[k]; let body;
-      if(!o) body = `<span style="color:#6b7785;">&ndash; none &ndash;</span>`;
-      else { const e = Object.entries(o.cats).sort((a,b)=>b[1]-a[1]); const top = e.slice(0,3);
-        body = top.map(([c,v],i)=>`<b>${i+1}.</b> ${E(c)} &mdash; <b>${fmtKg(v)}</b> kg`).join('<br>') + (e.length>3 ? `<br><span style="color:#6b7785;">+${e.length-3} more</span>` : ''); }
-      t += `<td width="25%" valign="top" bgcolor="${tint}" style="background:${tint};color:#14212e;${bd}padding:5px 8px;font-size:12px;${F}">${body}</td>`; });
+    RISK.forEach(([k],ci)=>{ const o = per[k]; const tint = CARD_TINT[k]; let body;
+      if(!o) body = `<span style="color:#6b7785;">&ndash;</span>`;
+      else { const e = Object.entries(o.cats).filter(x=>x[1]>=0.05).sort((a,b)=>b[1]-a[1]);
+        body = e.map(([c,v],i)=>`<b>${i+1}.</b> ${E(c)} &mdash; <b>${fmtKg(v)}</b> kg`).join('<br>'); }
+      t += `<td width="${Wof(ci)}" valign="top" bgcolor="${tint}" style="background:${tint};color:#14212e;${bd}padding:5px 8px;font-size:12px;${F}">${body}</td>`; });
+    if(hasShort){ const e = Object.entries(sh.cats).filter(x=>x[1]>=0.05).sort((a,b)=>b[1]-a[1]);
+      t += `<td width="${Wof(RISK.length)}" valign="top" bgcolor="#d6eaf8" style="background:#d6eaf8;color:#14212e;${bd}padding:5px 8px;font-size:12px;${F}">`
+        + e.map(([c,v],i)=>`<b>${i+1}.</b> ${E(c)} &mdash; <b>${fmtKg(v)}</b> kg`).join('<br>') + `</td>`; }
     return t + `</tr></table>`;
   };
   shownGroups.forEach(g=>{
@@ -8938,6 +8965,168 @@ function splitRowsForPaste_(rows, maxLines){
   if(cur.length) parts.push(cur);
   return parts;
 }
+
+/* ================= SAP Stock vs Physical Stock Mismatch — separate report (MIS) ================= */
+function varRepCnfCodes_(){
+  if(state.varRepSel) return state.varRepSel;
+  return state.masters.cnfs.filter(c=>!isDemoCnf(c) && latestSubmissionFor(c.code)).map(c=>c.code);
+}
+function varRepRows_(){ return allCurrentStockRows(varRepCnfCodes_(), true); }
+function varRanked_(recs){
+  const by = {}; recs.forEach(o=>{ const g = by[o.cnf.code] || (by[o.cnf.code] = {cnf:o.cnf, recs:[]}); g.recs.push(o); });
+  return Object.values(by).map(g=>Object.assign(g,{sb:varSubtotals_(g.recs)}))
+    .sort((a,b)=>(b.sb.gross-a.sb.gross)||String(a.cnf.name).localeCompare(String(b.cnf.name)));
+}
+function buildVarianceEmailHtml_(recs){
+  const E = excelEsc_, F = 'font-family:Calibri,Arial,sans-serif;';
+  const kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:1});
+  const head = sub=>`<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;"><tr><td bgcolor="#1f3a5f" style="background:#1f3a5f;color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">SAP Stock vs Physical Stock Mismatch &mdash; ${E(fmtD(todayISO()))} <span style="font-size:11px;font-weight:normal;">(all quantities in kg)</span></td></tr>${sub?`<tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:5px 12px;font-size:12px;${F}">${sub}</td></tr>`:''}</table>`;
+  if(!recs.length) return hardenEmailHtml_(`<div style="${F}color:#1f2933;background:#ffffff;">${head('')}<div style="padding:12px;font-size:13px;color:#1e5631;background:#e6f4ea;margin-top:6px;${F}"><b>No mismatch.</b> Physical stock entered by the selected CNFs matches SAP stock.</div></div>`);
+  const ranked = varRanked_(recs), sb = varSubtotals_(recs);
+  let h = `<div style="${F}color:#1f2933;background:#ffffff;">` + head(`<b>${ranked.length}</b> CNF${ranked.length===1?'':'s'} with a mismatch &middot; <b>${sb.n}</b> product${sb.n===1?'':'s'} &middot; highest mismatch first${sb.noReason?` &middot; <font color="#c0392b"><b>${sb.noReason} without a reason</b></font>`:''}`)
+    + varianceEmailHtml_(recs, E, F, ranked.length>1);
+  ranked.forEach((g,i)=>{
+    const top = i<5, bg = top ? '#c0392b' : '#34495e', s2 = g.sb;
+    const chips = VAR_ORDER.filter(k=>s2.t[k].n).map(k=>`${VAR_KINDS[k].label} ${kgf(s2.t[k].kg)}`).join(' &nbsp;|&nbsp; ');
+    h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:12px 0 0 0;"><tr>`
+      + `<td bgcolor="${bg}" style="background:${bg};color:#ffffff;padding:7px 10px;font-size:14px;font-weight:bold;${F}">${top?'&#9888; ':''}#${i+1} &nbsp;${E(g.cnf.name)} &middot; ${E(g.cnf.code)}</td>`
+      + `<td bgcolor="${bg}" align="right" style="background:${bg};color:#ffffff;padding:7px 10px;font-size:13px;font-weight:bold;text-align:right;${F}">Total Mismatch ${kgf(s2.gross)} kg</td></tr>`
+      + `<tr><td colspan="2" bgcolor="${top?'#fdedec':'#eef3f8'}" style="background:${top?'#fdedec':'#eef3f8'};color:#1f2933;padding:4px 10px;font-size:11.5px;${F}">${chips}${s2.noReason?` &nbsp;&middot;&nbsp; <font color="#c0392b"><b>${s2.noReason} product${s2.noReason===1?'':'s'} without a reason</b></font>`:''}</td></tr></table>`
+      + varianceCnfHtml_(g.recs, E, F);
+  });
+  h += `<div style="padding:8px 4px;font-size:10.5px;color:#5d6d7e;${F}">Mismatch = Physical Stock entered by the CNF &minus; SAP Stock. Negative = short. Reasons are as selected / typed by the CNF.</div></div>`;
+  return hardenEmailHtml_(h);
+}
+async function downloadVarianceXlsx_(){
+  const rows = varRepRows_(), recs = varianceRecords_(rows);
+  if(!recs.length){ showToast('No mismatch found for the selected CNFs'); return false; }
+  const ranked = varRanked_(recs), fm = n=>Math.round(n*100)/100, sb = varSubtotals_(recs);
+  const headers = ['Rank','CNF Name','CNF Code','Products with Mismatch','Total Mismatch (kg)','Short (kg)','Damage (kg)','Excess (kg)','Different Product (kg)','Net (Physical − SAP) kg','Products without Reason','Priority'];
+  const kt = (g,k)=>g.sb.t[k].n ? fm(g.sb.t[k].kg) : 0;
+  const dataRows = ranked.map((g,i)=>[i+1, g.cnf.name, g.cnf.code, g.sb.n, fm(g.sb.gross), kt(g,'short'), kt(g,'damage'), kt(g,'excess'), kt(g,'wrong'), fm(g.sb.net), g.sb.noReason,
+    i<5 ? 'Check first (Top 5)' : g.sb.noReason ? 'Reason missing' : 'Review']);
+  const colKind = {5:'short', 6:'damage', 7:'excess', 8:'wrong'};
+  const cellStyleFn = (ri, ci, val)=>{
+    const g = ranked[ri]; if(!g) return null;
+    if(ci<=4) return ri<5 ? {bg:ri===0?'#f1948a':'#f8d0cc', fg:'#7b241c', bold:true} : {bg:'#eef3f8', fg:'#1f3a5f', bold:ci>=4};
+    if(colKind[ci]) return Number(val)>0 ? {bg:VAR_KINDS[colKind[ci]].bg, fg:VAR_KINDS[colKind[ci]].fg, bold:true} : null;
+    if(ci===9) return {bg:'#e1e6ec', fg:g.sb.net<0?'#922b21':'#1f2933', bold:true};
+    if(ci===10) return Number(val)>0 ? {bg:'#c0392b', fg:'#ffffff', bold:true} : null;
+    if(ci===11) return ri<5 ? {bg:'#c0392b', fg:'#ffffff', bold:true} : g.sb.noReason ? {bg:'#f5cba7', fg:'#7e5109', bold:true} : null;
+    return null;
+  };
+  // product-level detail, CNF by CNF (highest mismatch first), each CNF closed by a coloured total row
+  const det = {name:'CNF-wise Detail', title:'SAP Stock vs Physical Stock Mismatch — CNF-wise detail', subtitle:'Highest mismatch first · mismatch = Physical Stock − SAP Stock (negative = short)',
+    headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP Stock (kg)','Physical Stock (kg)','Mismatch (kg)','Type','Reason'],
+    widths:[26,10,12,40,14,14,16,14,18,60], wrapCols:[9], rows:[], styles:[]};
+  ranked.forEach((g,i)=>{
+    g.recs.slice().sort((a,b)=>VAR_ORDER.indexOf(a.kind)-VAR_ORDER.indexOf(b.kind) || Math.abs(b.diff)-Math.abs(a.diff)).forEach(o=>{
+      const K = VAR_KINDS[o.kind], st = {bg:K.bg, fg:K.fg, bold:true}, cs = {5:st, 6:st, 7:st, 8:st, 9:{bg:K.bg, fg:K.fg}};
+      if(o.noReason) cs[9] = {bg:'#c0392b', fg:'#ffffff', bold:true};
+      det.rows.push([o.cnf.name, o.cnf.code, o.code, o.name, o.category, fm(o.sap), fm(o.entered), fm(o.diff), K.label, o.noReason?'NO REASON GIVEN':o.reason]); det.styles.push(cs);
+    });
+    const bg = i<5 ? '#c0392b' : '#34495e', tot = {bg, fg:'#ffffff', bold:true}, cs = {}; for(let c=0;c<10;c++) cs[c]=tot;
+    det.rows.push([`#${i+1}  ${g.cnf.name} — total mismatch`, g.cnf.code, '', `${g.sb.n} product${g.sb.n===1?'':'s'}`, '', '', '', fm(g.sb.gross), '', g.sb.noReason?`${g.sb.noReason} without a reason`:'']); det.styles.push(cs);
+    det.rows.push(null); det.styles.push(null);
+  });
+  det.rows.pop(); det.styles.pop();
+  const wb = await buildXlsxWorkbook({
+    title:'SAP Stock vs Physical Stock Mismatch',
+    subtitle:`${ranked.length} CNF${ranked.length===1?'':'s'} with a mismatch · ${sb.n} product${sb.n===1?'':'s'} · highest mismatch first · Top 5 highlighted`,
+    headers, rows:dataRows, cellStyleFn, dataSheetName:'CNF-wise Mismatch', colWidths:[7,28,10,14,16,12,12,12,18,18,16,20],
+    summaryRows: varianceSummaryRows_(rows), extraSheets:[det].concat(varianceSheets_(rows))
+  });
+  await downloadRealXlsx(`cnf-sap-vs-physical-mismatch-${fmtD(todayISO())}`, wb);
+  return true;
+}
+function VarianceReportCard_(){
+  const cnfs = state.masters.cnfs.filter(c=>latestSubmissionFor(c.code)).slice().sort((a,b)=>(isDemoCnf(a)-isDemoCnf(b))||String(a.name).localeCompare(String(b.name)));
+  const sel = new Set(varRepCnfCodes_());
+  const box = 'display:inline-flex;align-items:center;gap:5px;margin:3px 12px 3px 0;font-size:12.5px;white-space:nowrap;';
+  return `<div class="panel-card">
+    <h4>📊 SAP Stock vs Physical Stock Mismatch — Separate Report</h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">Works without the Orders file. Lists only the CNFs whose physical stock (as entered by the CNF) differs from SAP stock — <b>highest mismatch first</b>, Top 5 highlighted, with Short / Damage / Excess / Different Product totals in KG and the CNF's reason. CNFs that gave no reason are flagged. The same data can also be added to the stock email using the tick-box in the card above.</p>
+    <div style="font-weight:600;font-size:12.5px;margin-top:6px;">Select CNFs <span style="font-weight:400;color:var(--ink-soft);">(CNFs without a mismatch are skipped automatically)</span></div>
+    <div style="margin:4px 0;display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="btn" id="vrAll" type="button">Select all</button>
+      <button class="btn" id="vrNone" type="button">Clear all</button>
+      <span id="vrCount" style="align-self:center;font-size:12px;color:var(--ink-soft);"></span>
+    </div>
+    <div style="max-height:150px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:6px;padding:6px 8px;">
+      ${cnfs.map(c=>`<label style="${box}"><input type="checkbox" data-vrcnf="${escapeHtml(c.code)}" ${sel.has(c.code)?'checked':''}> ${escapeHtml(c.name)} <span style="color:var(--ink-soft);">${escapeHtml(c.code)}</span></label>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+      <button class="btn btn-primary" id="vrBuild">📧 Build Mismatch Email</button>
+      <button class="btn" id="vrCopy" style="display:none;">📋 Copy for Email</button>
+      <button class="btn" id="vrHtml" style="display:none;">⬇ Save as .html</button>
+      <button class="btn btn-primary" id="vrXlsx">⬇ Download Mismatch Report (Excel)</button>
+    </div>
+    <div id="vrMsg" style="margin-top:8px;font-size:12px;color:var(--ink-soft);"></div>
+    <div id="vrPreview" style="margin-top:12px;overflow:auto;max-height:560px;background:#ffffff;color:#1f2933;border-radius:6px;display:none;"></div>
+  </div>`;
+}
+function bindVarianceReport_(){
+  const bb = document.getElementById('vrBuild'); if(!bb) return;
+  const msg = document.getElementById('vrMsg'), pv = document.getElementById('vrPreview');
+  const cp = document.getElementById('vrCopy'), hh = document.getElementById('vrHtml'), xb = document.getElementById('vrXlsx');
+  const boxes = ()=>Array.from(document.querySelectorAll('[data-vrcnf]'));
+  const refresh = ()=>{ const n = boxes().filter(x=>x.checked).length; document.getElementById('vrCount').textContent = n+' CNF selected'; };
+  const sync = ()=>{ state.varRepSel = boxes().filter(x=>x.checked).map(x=>x.getAttribute('data-vrcnf')); refresh(); };
+  boxes().forEach(x=>x.onchange = sync); refresh();
+  document.getElementById('vrAll').onclick = ()=>{ boxes().forEach(x=>x.checked=true); sync(); };
+  document.getElementById('vrNone').onclick = ()=>{ boxes().forEach(x=>x.checked=false); sync(); };
+  bb.onclick = async ()=>{
+    msg.textContent = 'Fetching latest data…';
+    try{
+      const fresh = await refreshBeforeExport(); warnIfStale(fresh);
+      if(!varRepCnfCodes_().length){ msg.textContent = 'Select at least one CNF.'; return; }
+      const recs = varianceRecords_(varRepRows_());
+      const html = buildVarianceEmailHtml_(recs);
+      setHtml_(pv, html); pv.style.display = 'block'; pv._html = html;
+      cp.style.display = hh.style.display = recs.length ? '' : 'none';
+      const sb = varSubtotals_(recs);
+      msg.textContent = recs.length ? `${new Set(recs.map(o=>o.cnf.code)).size} CNF with mismatch · ${sb.n} product(s) · ${Math.round(html.length/1024)} KB.` : 'No mismatch found for the selected CNFs.';
+    }catch(e){ msg.textContent = 'Could not build the report: '+((e&&e.message)||e); }
+  };
+  cp.onclick = async ()=>{ const ok = await copyEmailHtml_(pv._html||''); showToast(ok ? '✓ Copied — press Ctrl+V in the email body' : '⚠ Copy failed — select the preview and press Ctrl+C'); };
+  hh.onclick = ()=>{
+    const doc = '<!doctype html><html><head><meta charset="utf-8"><title>SAP Stock vs Physical Stock Mismatch</title></head><body>'+(pv._html||'')+'</body></html>';
+    const u = URL.createObjectURL(new Blob([doc],{type:'text/html'})); const a = document.createElement('a'); a.href=u; a.download='cnf-sap-vs-physical-mismatch-'+fmtD(todayISO())+'.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
+  };
+  xb.onclick = async ()=>{
+    xb.disabled = true; msg.textContent = 'Building Excel…';
+    try{
+      const fresh = await refreshBeforeExport(); warnIfStale(fresh);
+      if(!varRepCnfCodes_().length){ msg.textContent = 'Select at least one CNF.'; xb.disabled = false; return; }
+      const ok = await downloadVarianceXlsx_(); msg.textContent = ok ? '✓ Excel downloaded.' : 'No mismatch found for the selected CNFs.';
+    }catch(e){ msg.textContent = 'Could not build the Excel: '+((e&&e.message)||e); }
+    xb.disabled = false;
+  };
+}
+
+
+/* ---- DD-MM-YYYY on every native date picker (the browser would otherwise show its own locale format) ---- */
+function dmyEnhance_(){
+  document.querySelectorAll('input[type=date]:not([data-dmy]):not(.mfd-picker-hidden)').forEach(inp=>{
+    if(!inp.parentNode) return;
+    inp.setAttribute('data-dmy','1');
+    const cs = getComputedStyle(inp);
+    const w = document.createElement('span'); w.className = 'dmy-wrap';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const lab = document.createElement('span'); lab.className = 'dmy-lab';
+    lab.style.cssText = `padding:${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft};font:${cs.font};color:${cs.getPropertyValue('--dmy-ink')||'inherit'};`;
+    w.appendChild(lab);
+    inp._dmyLab = lab; inp._dmyShown = null;
+    inp.addEventListener('click', ()=>{ try{ inp.showPicker && inp.showPicker(); }catch(e){} });
+  });
+  document.querySelectorAll('input[data-dmy]').forEach(inp=>{
+    if(!inp._dmyLab || inp._dmyShown===inp.value) return;
+    inp._dmyShown = inp.value; inp._dmyLab.textContent = inp.value ? fmtD(inp.value) : 'DD-MM-YYYY';
+    inp._dmyLab.style.opacity = inp.value ? '1' : '.55';
+  });
+}
+setInterval(dmyEnhance_, 400);
+
 function bindEmailReport_(){
   const b = document.getElementById('btnEmailBuild'); if(!b) return;
   const cp = document.getElementById('btnEmailCopy'), dl = document.getElementById('btnEmailDownload');
@@ -8959,6 +9148,7 @@ function bindEmailReport_(){
   const thIds = {ne:'emlThNe', cr:'emlThCr', ag:'emlThAg', nm:'emlThNm'};
   const syncTh = ()=>{ state.emailTh = {}; Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); state.emailTh[k] = el ? el.value : ''; }); };
   Object.keys(thIds).forEach(k=>{ const el = document.getElementById(thIds[k]); if(el) el.onchange = ()=>{ syncTh(); const e = emailTh_(); if(msg) msg.textContent = 'Bands: Near Expiry ≤'+e.critical+'% · Ageing ▲ '+e.critical+'–'+e.ageing+'% · Ageing '+e.ageing+'–'+e.normal+'%'+(e.hasNormal?' · Normal '+e.normal+'–'+e.fresh+'%':'')+' · Fresh >'+e.fresh+'%.'; if(typeof render==='function') render(); }; });
+  const vbox = document.getElementById('emlVar'); if(vbox) vbox.onchange = ()=>{ state.emailVar = vbox.checked; };
   const thRst = document.getElementById('emlThReset'); if(thRst) thRst.onclick = ()=>{ state.emailTh = null; if(typeof render==='function') render(); };
   const rst = document.getElementById('emlColReset');
   if(rst) rst.onclick = ()=>{ state.emailCols = null; colBoxes().forEach(x=>{ x.checked = !!EML_COLS.find(c=>c.k===x.getAttribute('data-emlcol')).def; }); };
@@ -9009,7 +9199,7 @@ function bindEmailReport_(){
       try{ if(navigator.clipboard && window.ClipboardItem){ await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); copied = true; } }catch(e){}
       if(copied){ showToast('✓ Image copied — press Ctrl+V in the email body'); msg.textContent='Image copied — press Ctrl+V in Outlook.'; }
       else{
-        const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=u; a.download='cnf-stock-email-'+todayISO()+'.png'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
+        const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=u; a.download='cnf-stock-email-'+fmtD(todayISO())+'.png'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
         msg.textContent='The browser blocked copying — a PNG was downloaded instead. In the email use Insert → Pictures.';
       }
     }catch(e){ msg.textContent = 'Could not build the image: '+((e&&e.message)||e); }
@@ -9018,7 +9208,7 @@ function bindEmailReport_(){
   dl.onclick = ()=>{
     const doc = '<!doctype html><html><head><meta charset="utf-8"><title>CNF Stock Report</title></head><body>'+(pv._html||'')+'</body></html>';
     const blob = new Blob([doc],{type:'text/html'}); const u = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href=u; a.download='cnf-stock-email-'+todayISO()+'.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
+    const a = document.createElement('a'); a.href=u; a.download='cnf-stock-email-'+fmtD(todayISO())+'.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
   };
   // Ready as soon as the orders file was just uploaded
   if(state.emailAuto){ state.emailAuto = false; b.onclick(); }
@@ -9044,7 +9234,7 @@ async function runExport(){
       headers, rows: dataRows,
       summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_().concat(varianceSheets_(rows))
     });
-    await downloadRealXlsx(`cnf-stock-export-${todayISO()}`, wb);
+    await downloadRealXlsx(`cnf-stock-export-${fmtD(todayISO())}`, wb);
     prog.style.display='none';
   }catch(e){
     // Same silent-failure class fixed on the CNF side — this used to leave
@@ -9355,7 +9545,7 @@ function bindGlobal(){
       const oldDate = state.submitDate;
       clearForNewDate();
       state.submitDate = todayISO();
-      alert(`📅 New day — this Partial submission was for ${oldDate}.\n\nPlease upload today's (${state.submitDate}) SAP Current Stock to continue.`);
+      alert(`📅 New day — this Partial submission was for ${fmtD(oldDate)}.\n\nPlease upload today's (${fmtD(state.submitDate)}) SAP Current Stock to continue.`);
       render();
       return;
     }
@@ -9423,7 +9613,7 @@ function bindGlobal(){
       const oldDate = state.submitDate;
       clearForNewDate();
       state.submitDate = todayISO();
-      alert(`📅 New day — these entries were for ${oldDate}.\n\nPlease upload today's (${state.submitDate}) SAP Current Stock to continue.`);
+      alert(`📅 New day — these entries were for ${fmtD(oldDate)}.\n\nPlease upload today's (${fmtD(state.submitDate)}) SAP Current Stock to continue.`);
       render();
       return;
     }
@@ -9496,7 +9686,7 @@ function bindGlobal(){
         state.cnfModal = null;
         clearForNewDate();
         state.submitDate = todayISO();
-        alert(`📅 New day — please upload today's (${todayISO()}) SAP Current Stock to continue.`);
+        alert(`📅 New day — please upload today's (${fmtD(todayISO())}) SAP Current Stock to continue.`);
         render();
         return;
       }
@@ -10283,7 +10473,7 @@ function bindGlobal(){
     const blob = new Blob([csv], {type:'text/csv'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = `ganesh-stock-iq-report-${todayISO()}.csv`;
+    a.href = url; a.download = `ganesh-stock-iq-report-${fmtD(todayISO())}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
   };
@@ -10504,6 +10694,7 @@ function bindGlobal(){
   bindCorrection_();
   bindSalesReg_();
   bindEmailReport_();
+  bindVarianceReport_();
   bindCmpEmail_();
   const bindRange = (getter, ids)=>{
     const [f,t,c] = ids.map(i=>document.getElementById(i));
@@ -10534,10 +10725,10 @@ function bindGlobal(){
       const {headers, dataRows, statusColIndex, cellStyleFn} = buildMisExportRows(rows);
       const wb = await buildXlsxWorkbook({
         title: 'CNF Stock Export — Date Range',
-        subtitle: `${sel.from} to ${sel.to} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${subs.length} submission(s), ${rows.length} line(s)`,
+        subtitle: `${fmtD(sel.from)} to ${fmtD(sel.to)} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${subs.length} submission(s), ${rows.length} line(s)`,
         headers, rows: dataRows, summaryRows: buildMisPivotSummaryRows(rows), statusColIndex, cellStyleFn,
       });
-      await downloadRealXlsx(`cnf-stock-${sel.from}-to-${sel.to}`, wb);
+      await downloadRealXlsx(`cnf-stock-${fmtD(sel.from)}-to-${fmtD(sel.to)}`, wb);
       prog.style.display='none';
       showToast(`✓ ${subs.length} submission(s), ${rows.length} line(s) exported`);
     }catch(e){
@@ -10561,11 +10752,11 @@ function bindGlobal(){
       if(!rep.flagged){ prog.style.display='none'; showToast(`✓ No differences found — ${rep.compared} product comparison(s) all consistent.`); return; }
       const wb = await buildXlsxWorkbook({
         title: 'Comparison Report — Unusual Changes Between Submissions',
-        subtitle: `Submissions dated ${sel.from===sel.to?sel.from:sel.from+' to '+sel.to} compared with ${sel0.baseline==='within'?'the one before it, inside the period':sel0.baseline==='chain'?'the submission right before each one':'each CNF/CFA\'s last submission before the period'} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${rep.flagged} flagged of ${rep.compared} comparisons`,
+        subtitle: `Submissions dated ${sel.from===sel.to?fmtD(sel.from):fmtD(sel.from)+' to '+fmtD(sel.to)} compared with ${sel0.baseline==='within'?'the one before it, inside the period':sel0.baseline==='chain'?'the submission right before each one':'each CNF/CFA\'s last submission before the period'} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${rep.flagged} flagged of ${rep.compared} comparisons`,
         headers: rep.headers, rows: rep.rows, summaryRows: rep.summaryRows,
         statusColIndex: 0, statusColors: CMP_SEVERITY_COLORS, cellStyleFn: rep.cellStyleFn, wrapCols: [8,9,14,15,16], extraSheets: rep.emailSheet?[rep.emailSheet]:[],
       });
-      await downloadRealXlsx(`cnf-comparison-${sel.from}${sel.from===sel.to?'':'-to-'+sel.to}`, wb);
+      await downloadRealXlsx(`cnf-comparison-${fmtD(sel.from)}${sel.from===sel.to?'':'-to-'+fmtD(sel.to)}`, wb);
       prog.style.display='none';
       showToast(`✓ Comparison downloaded — ${rep.sevCount.High} High, ${rep.sevCount.Medium} Medium, ${rep.sevCount.Low} Low`);
     }catch(e){
@@ -10586,14 +10777,14 @@ function bindGlobal(){
       const histOk = await loadHistoryForReport();
       prog.textContent = 'Building report…';
       const out = buildScAuditReport(sel, state.submissions);
-      if(!out.audits){ prog.style.display='none'; showToast(`No Sales Coordinator audits between ${sel.from} and ${sel.to}${histOk?'':' (server history could not be loaded — press Sync and retry)'}.`); }
+      if(!out.audits){ prog.style.display='none'; showToast(`No Sales Coordinator audits between ${fmtD(sel.from)} and ${fmtD(sel.to)}${histOk?'':' (server history could not be loaded — press Sync and retry)'}.`); }
       const wb = await buildXlsxWorkbook({
         title: 'Sales Coordinator Audit Report',
-        subtitle: `Audits dated ${sel.from} to ${sel.to} · ${out.visits} visit(s) · ${out.cnfsAudited} of ${out.cnfsTotal} active CNFs audited`,
+        subtitle: `Audits dated ${fmtD(sel.from)} to ${fmtD(sel.to)} · ${out.visits} visit(s) · ${out.cnfsAudited} of ${out.cnfsTotal} active CNFs audited`,
         headers: out.headers, rows: out.rows, summaryRows: out.summaryRows, dataSheetName:'SC Summary', cellStyleFn: out.cellStyleFn,
         colWidths:[22,10,10,12,12,11,14,12,12,10,13,70], wrapCols:[11], extraSheets: out.extraSheets,
       });
-      await downloadRealXlsx(`sc-audit-${sel.from}-to-${sel.to}`, wb);
+      await downloadRealXlsx(`sc-audit-${fmtD(sel.from)}-to-${fmtD(sel.to)}`, wb);
       prog.style.display='none';
       showToast(`✓ Sales Coordinator audit report downloaded — ${out.visits} visit(s), ${out.cnfsAudited} of ${out.cnfsTotal} CNFs audited`);
     }catch(e){
@@ -10616,13 +10807,13 @@ function bindGlobal(){
       const out = buildCnfSummaryReport(inRange, sel.from, sel.to, pool, sel.cnf==='ALL'?'All CNFs':(cnfObj?`${cnfObj.name} (${cnfObj.code})`:sel.cnf), {baseline: sel0.baseline, histOk, cnf: sel.cnf});
       const wb = await buildXlsxWorkbook({
         title: 'CNF-wise Summary — Comparison & Ageing',
-        subtitle: `Submissions dated ${sel.from===sel.to?sel.from:sel.from+' to '+sel.to} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${out.n} CNF/CFA · ${out.counts.high} High, ${out.counts.medium} Medium, ${out.counts.low} Low risk, ${out.counts.none} with no submission`,
+        subtitle: `Submissions dated ${sel.from===sel.to?fmtD(sel.from):fmtD(sel.from)+' to '+fmtD(sel.to)} · ${sel.cnf==='ALL'?'All CNFs':'CNF '+sel.cnf} · ${out.n} CNF/CFA · ${out.counts.high} High, ${out.counts.medium} Medium, ${out.counts.low} Low risk, ${out.counts.none} with no submission`,
         headers: out.headers, rows: out.rows, summaryRows: out.summaryRows, dataSheetName:'CNF Summary',
         statusColIndex: 0, statusColors: CNF_RISK_COLORS, cellStyleFn: out.cellStyleFn, wrapCols:[20,21,22],
         colWidths: [14,24,10,12,13,10,10,13,11,12,11,11,13,11,18,10,11,9,9,9,34,44,60],
         extraSheets: out.extraSheets,
       });
-      await downloadRealXlsx(`cnf-wise-summary-${sel.from}${sel.from===sel.to?'':'-to-'+sel.to}`, wb);
+      await downloadRealXlsx(`cnf-wise-summary-${fmtD(sel.from)}${sel.from===sel.to?'':'-to-'+fmtD(sel.to)}`, wb);
       prog.style.display='none';
       showToast(`✓ CNF-wise summary downloaded — ${out.counts.high} High, ${out.counts.medium} Medium, ${out.counts.low} Low risk`);
     }catch(e){
@@ -10675,7 +10866,7 @@ function bindGlobal(){
         subtitle: `Filtered view — ${rows.length} line(s) · orders from ${state.pendingOrdersOverride.fileName}`,
         headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, mergeSpans, extraSheets: billingSheets_().concat(varianceSheets_(rows)),
       });
-      await downloadRealXlsx(`cnf-stock-export-orders-filled-${todayISO()}`, wb);
+      await downloadRealXlsx(`cnf-stock-export-orders-filled-${fmtD(todayISO())}`, wb);
       showToast(`✓ Report downloaded — ${matched} row(s) filled from the file${unmatched?`, ${unmatched} not listed in it (shown as 0)`:''}`);
     }catch(e){
       showToast(`⚠ Export failed (${(e&&e.message)||e}) — contact IT if this repeats: 1800-121-0144`);
@@ -10722,7 +10913,7 @@ function bindGlobal(){
   if(btnExportFifo) btnExportFifo.onclick = ()=>{
     const rows = filteredRows().filter(r=>r.item.mfd).sort((a,b)=> new Date(a.item.mfd) - new Date(b.item.mfd));
     exportGenericCsv('fifo-monitor.csv', ['#','CNF Code','CNF Name','Product Code','Product Name','MFD','Age (d)','Self-Life','Remaining','Qty (kg)','BAG Equiv','PC Equiv','Status'],
-      rows.map((r,i)=>[i+1,r.cnf.code,r.cnf.name,r.product.code,r.product.name,r.item.mfd,r.ageStatus.age,r.ageStatus.life,r.ageStatus.remaining,r.item.kgQty.toFixed(1),r.product.bagToKg?bagEquivDisplay(r.item.kgQty,r.product):'',r.product.pcToKg?pcEquivDisplay(r.item.kgQty,r.product):'',r.ageStatus.label]));
+      rows.map((r,i)=>[i+1,r.cnf.code,r.cnf.name,r.product.code,r.product.name,fmtD(r.item.mfd),r.ageStatus.age,r.ageStatus.life,r.ageStatus.remaining,r.item.kgQty.toFixed(1),r.product.bagToKg?bagEquivDisplay(r.item.kgQty,r.product):'',r.product.pcToKg?pcEquivDisplay(r.item.kgQty,r.product):'',r.ageStatus.label]));
   };
   const btnExportAgeing = document.getElementById('btnExportAgeing');
   if(btnExportAgeing) btnExportAgeing.onclick = ()=>{
@@ -10779,7 +10970,7 @@ function bindGlobal(){
   if(btnExportMovement) btnExportMovement.onclick = ()=>{
     const f = state.movementFilters;
     const rows = state.submissions.filter(s=>s.date>=f.fromDate && s.date<=f.toDate && (f.cnf==='ALL' || s.cnfCode===f.cnf)).sort((a,b)=>new Date(b.timestamp)-new Date(a.timestamp));
-    exportGenericCsv(`movement-${f.fromDate}-to-${f.toDate}.csv`, ['Date','CNF Name','CNF Code','Products','Batch Lines','Total kg','Submission ID','Submitted By'],
+    exportGenericCsv(`movement-${fmtD(f.fromDate)}-to-${fmtD(f.toDate)}.csv`, ['Date','CNF Name','CNF Code','Products','Batch Lines','Total kg','Submission ID','Submitted By'],
       rows.map(s=>[fmtD(s.date), s.cnfName, s.cnfCode, new Set(s.items.map(i=>i.code)).size, s.items.length, s.items.reduce((a,i)=>a+i.kgQty,0).toFixed(1), s.id, submittedByText(s)]));
   };
   document.querySelectorAll('[data-movsub]').forEach(el=>el.onclick=()=>{ state.misSubDetail = el.dataset.movsub; render(); });
