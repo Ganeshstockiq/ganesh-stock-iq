@@ -6181,7 +6181,7 @@ function MisOverview(){
     return `<div class="panel-card" style="padding-bottom:6px;"><h4 style="margin:0 0 10px;"><span>Variance vs SAP — entered stock compared with SAP stock</span>${varSb_.noReason?`<span style="color:var(--red);font-size:11px;font-weight:600;"> · ${varSb_.noReason} without a reason</span>`:''}</h4>
       <div class="kpi-grid-v2" style="margin-bottom:10px;">`
       + card('Total Mismatch', varSb_.gross, varSb_.n, {head:'#8fa3b8', bg:'#dfe4ea', fg:'#14212e', valc:'#d5dde6'}, 'all differences')
-      + VAR_ORDER.filter(k=>varSb_.t[k].n).map(k=>card(VAR_KINDS[k].label, varSb_.t[k].kg, varSb_.t[k].n, VAR_KINDS[k], {short:'entered less than SAP', excess:'entered more than SAP', damage:'damaged / expired', notrecv:'in SAP, not received', wrong:'another product came'}[k])).join('')
+      + VAR_ORDER.filter(k=>varSb_.t[k].n).map(k=>card(VAR_KINDS[k].label, varSb_.t[k].kg, varSb_.t[k].n, VAR_KINDS[k], {short:'entered less than SAP', excess:'entered more than SAP', damage:'damaged stock', notrecv:'in SAP, not received', wrong:'another product came'}[k])).join('')
       + `</div></div>`;
   })() : '';
   return `
@@ -8162,7 +8162,7 @@ function srNotMatchedFooter_(modeTxt){
 const VAR_KINDS = {
   notrecv:{label:'Not Received By CNF', bg:'#fde2c8', fg:'#8a3b00', head:'#e67e22'},
   wrong:  {label:'Different Product',      bg:'#ead9f7', fg:'#5b2a86', head:'#8e44ad'},
-  damage: {label:'Damage / Expired',   bg:'#f6d3d3', fg:'#8b1a1a', head:'#c0392b'},
+  damage: {label:'Damage',   bg:'#f6d3d3', fg:'#8b1a1a', head:'#c0392b'},
   short:  {label:'Short',              bg:'#fadbd8', fg:'#922b21', head:'#cb4335'},
   excess: {label:'Excess',             bg:'#fdebd0', fg:'#9c640c', head:'#d68910'}
 };
@@ -8170,7 +8170,7 @@ const VAR_ORDER = ['wrong','damage','short','excess'];
 function varKind_(reason, diff){
   const t = String(reason||'').toLowerCase();
   if(/(wrong|different) product/.test(t)) return 'wrong';
-  if(/damage|expired/.test(t)) return 'damage';
+  if(/damage/.test(t)) return 'damage';
   return diff<0 ? 'short' : 'excess';
 }
 function varKindFromLabel_(label){ return VAR_ORDER.find(k=>VAR_KINDS[k].label===label) || null; }
@@ -8261,7 +8261,7 @@ function varChipHtml_(reason, diff){
 function varianceSheets_(rows){
   const recs = varianceRecords_(rows);
   if(!recs.length) return [];
-  const sh = {name:'Variance Report', title:'Variance Report — entered stock vs SAP stock', subtitle:'Grouped by type with subtotals · variance = entered − SAP (negative = short)',
+  const sh = {name:'Variance Report', title:'SAP Stock vs Physical Stock Mismatch', subtitle:'Grouped by type with subtotals · variance = entered − SAP (negative = short)',
     headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP (kg)','Entered (kg)','Variance (kg)','Type','Reason'],
     widths:[26,10,12,40,14,12,12,13,20,60], wrapCols:[9], rows:[], styles:[]};
   const push = (row, st)=>{ sh.rows.push(row); sh.styles.push(st||null); };
@@ -8302,11 +8302,11 @@ function varianceEmailHtml_(recs, E, F, withCnfTable){
   const cards = [
     {name:'Total Mismatch', head:'#2c3e50', bg:'#dfe4ea', fg:'#14212e', kg:sb.gross, n:sb.n, rule:'All differences vs SAP', always:true},
     ...VAR_ORDER.map(k=>({name:VAR_KINDS[k].label, head:VAR_KINDS[k].head, bg:VAR_KINDS[k].bg, fg:VAR_KINDS[k].fg, kg:sb.t[k].kg, n:sb.t[k].n,
-      rule:{short:'Entered less than SAP', excess:'Entered more than SAP', damage:'Damaged / expired stock', notrecv:'In SAP, not received', wrong:'Another product came'}[k]})),
+      rule:{short:'Entered less than SAP', excess:'Entered more than SAP', damage:'Damaged stock', notrecv:'In SAP, not received', wrong:'Another product came'}[k]})),
     {name:'Net (Entered − SAP)', head:'#566573', bg:'#e8ecef', fg:'#1f2933', kg:sb.net, n:null, rule:'Short is negative', net:true}
   ];
   const row = fn=>'<tr>'+cards.map(fn).join('')+'</tr>';
-  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:10px 0 0 0;"><tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #c0392b;padding:5px 10px;font-size:12px;font-weight:bold;${F}">Variance Report &mdash; entered stock vs SAP stock (all quantities in kg)${sb.noReason?` <span style="color:#c0392b;font-weight:bold;">&nbsp;&middot;&nbsp;${sb.noReason} product${sb.noReason===1?'':'s'} without a reason</span>`:''}</td></tr></table>`
+  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:10px 0 0 0;"><tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #c0392b;padding:5px 10px;font-size:12px;font-weight:bold;${F}">SAP Stock vs Physical Stock Mismatch (all quantities in kg)${sb.noReason?` <span style="color:#c0392b;font-weight:bold;">&nbsp;&middot;&nbsp;${sb.noReason} product${sb.noReason===1?'':'s'} without a reason</span>`:''}</td></tr></table>`
     + `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:4px 0 8px 0;">`
     + row(c=>`<td width="130" bgcolor="${c.head}" align="center" style="background:${c.head};color:#ffffff;${bd}padding:6px 8px;text-align:center;font-size:12px;font-weight:bold;${F}">${c.name}</td>`)
     + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:8px 8px 2px 8px;text-align:center;font-size:20px;font-weight:bold;${F}">${(c.n||c.always||c.net)?(c.net&&c.kg>0?'+':'')+kgf(c.kg):'&ndash;'}${(c.n||c.always||c.net)?' <span style="font-size:11px;font-weight:normal;">kg</span>':''}</td>`)
@@ -8315,11 +8315,24 @@ function varianceEmailHtml_(recs, E, F, withCnfTable){
     + `</table>`;
   if(withCnfTable){
     const by = {}; recs.forEach(o=>{ const g = by[o.cnf.code] || (by[o.cnf.code]={cnf:o.cnf, recs:[]}); g.recs.push(o); });
+    const ranked = Object.values(by).map(g=>Object.assign(g,{sb:varSubtotals_(g.recs)})).sort((x,y)=>(y.sb.gross-x.sb.gross)||String(x.cnf.name).localeCompare(String(y.cnf.name)));
+    if(ranked.length>1){
+      const top = ranked.slice(0,5), RB = ['#f5b7b1','#f8cfcb','#fbe1de','#fdf0ee','#fdf0ee'];
+      const hc = (x,al)=>`<td bgcolor="#7b241c" align="${al||'right'}" style="background:#7b241c;color:#ffffff;padding:5px 8px;border:2px solid #ffffff;font-size:11px;font-weight:bold;text-align:${al||'right'};${F}">${x}</td>`;
+      const dc = (x,bg,fg,b,al)=>`<td bgcolor="${bg}" align="${al||'right'}" style="background:${bg};color:${fg};padding:5px 8px;border:2px solid #ffffff;font-size:12px;text-align:${al||'right'};${b?'font-weight:bold;':''}${F}">${x}</td>`;
+      const kk = (g,k)=> g.sb.t[k].n ? kgf(g.sb.t[k].kg) : '&ndash;';
+      h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:6px 0 0 0;"><tr><td colspan="8" bgcolor="#c0392b" style="background:#c0392b;color:#ffffff;padding:6px 10px;font-size:13px;font-weight:bold;${F}">&#9888; Top ${top.length} CNFs &mdash; SAP Stock vs Physical Stock Mismatch (kg)</td></tr><tr>`
+        + hc('#','center') + hc('CNF / CFA','left') + hc('Total Mismatch (kg)') + hc('Short (kg)') + hc('Damage (kg)') + hc('Excess (kg)') + hc('Different Product (kg)') + hc('Share of total') + `</tr>`
+        + top.map((g,i)=>{ const bg = RB[i], share = sb.gross ? Math.round(g.sb.gross/sb.gross*100)+'%' : '&ndash;';
+            return `<tr>${dc(i+1,bg,'#7b241c',true,'center')}${dc(E(g.cnf.name)+' &middot; '+E(g.cnf.code),bg,'#1f2933',true,'left')}${dc(kgf(g.sb.gross),'#e6b0aa','#641e16',true)}`
+              + dc(kk(g,'short'),VAR_KINDS.short.bg,VAR_KINDS.short.fg,true) + dc(kk(g,'damage'),VAR_KINDS.damage.bg,VAR_KINDS.damage.fg,true) + dc(kk(g,'excess'),VAR_KINDS.excess.bg,VAR_KINDS.excess.fg,true) + dc(kk(g,'wrong'),VAR_KINDS.wrong.bg,VAR_KINDS.wrong.fg,true) + dc(share,bg,'#1f2933',false) + `</tr>`; }).join('')
+        + `</table><table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:2px 0 6px 0;"><tr><td style="color:#5d6d7e;font-size:10px;padding:2px 4px;${F}">Ranked by Total Mismatch (kg) between SAP Stock and Physical Stock = Short + Damage + Excess + Different Product. The full CNF-wise list below starts with the highest mismatch.</td></tr></table>`;
+    }
     const cell = (txt,bg,fg,al,b)=>`<td bgcolor="${bg}" style="background:${bg};color:${fg};padding:4px 8px;border:2px solid #ffffff;font-size:12px;text-align:${al||'left'};${b?'font-weight:bold;':''}${F}">${txt}</td>`;
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:2px 0 10px 0;"><tr>`
       + ['CNF', 'Total Mismatch', ...VAR_ORDER.map(k=>VAR_KINDS[k].label), 'Net kg'].map((x,i)=>`<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:4px 8px;border:2px solid #ffffff;font-size:11px;font-weight:bold;text-align:${i?'right':'left'};${F}">${x}</td>`).join('') + `</tr>`;
-    Object.values(by).sort((a,b)=>String(a.cnf.name).localeCompare(String(b.cnf.name))).forEach((g,i)=>{
-      const s2 = varSubtotals_(g.recs), bg = i%2?'#f7f9fb':'#ffffff';
+    ranked.forEach((g,i)=>{
+      const s2 = g.sb, bg = i%2?'#f7f9fb':'#ffffff';
       h += `<tr>${cell(E(g.cnf.name)+' &middot; '+E(g.cnf.code), bg,'#1f2933','left',true)}${cell(kgf(s2.gross),'#dfe4ea','#14212e','right',true)}`
         + VAR_ORDER.map(k=>{ const v = s2.t[k]; return v.n ? cell(`${kgf(v.kg)} <span style="font-size:10px;">(${v.n})</span>`, VAR_KINDS[k].bg, VAR_KINDS[k].fg, 'right', true) : cell('&ndash;', bg, '#9aa5b1', 'right'); }).join('')
         + cell((s2.net>0?'+':'')+kgf(s2.net), bg, s2.net<0?'#922b21':'#1f2933', 'right', true) + `</tr>`;
