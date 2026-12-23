@@ -379,6 +379,17 @@ main{flex:1;}
 .reason-row label{display:block;font-family:var(--mono);font-size:9px;color:var(--red);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px;font-weight:700;}
 .reason-row input{width:100%;padding:9px 10px;border-radius:7px;border:1px solid var(--red);background:#fff;font-size:13px;}
 .reason-row-optional label{color:var(--ink-soft);}
+.reason-row select{width:100%;padding:9px 10px;border-radius:7px;border:1px solid var(--red);background:#fff;font-size:13px;}
+.reason-row input[list]{padding:9px 10px;border-radius:7px;border:1px solid var(--line);font-size:13px;}
+.vdir-short{color:#b03a2e;}.vdir-excess{color:#b9770e;}
+.var-preview{margin-top:6px;font-size:11.5px;color:var(--ink-soft);}
+.var-preview b{color:var(--ink);font-family:var(--mono);}
+.var-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #ecdfbe;font-size:11.5px;color:var(--ink-soft);}
+.var-special{background:#fff6e5;border:1px solid #f0c27a;border-radius:9px;padding:10px 12px;}
+.var-special-t{font-weight:700;font-size:13px;margin-bottom:4px;}
+.var-special-s{font-size:12px;color:var(--ink-soft);margin:4px 0 8px;}
+.var-banner{margin-top:8px;padding:7px 10px;border-radius:7px;background:#eaf3fb;border:1px solid #9cc3e6;font-size:12px;}
+.var-modal .reason-row{border-top:none;margin-top:0;}
 .reason-row-optional input{border-color:var(--line);background:#faf7ef;}
 .sap-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid var(--wheat-dim);border-radius:11px;padding:10px 14px;margin-bottom:12px;}
 .sap-banner b{font-size:13px;color:var(--ink);}
@@ -889,6 +900,7 @@ const state = {
   submitSearch: '',
   draftItems: {},         // productCode -> {qty,uom,mfd}
   sapUpload: null,        // {fileName, uploadedAt, rows:[{code,name,uom,currentStockKg}]} — mandatory SAP dump for this stock date
+  varianceSel: {},        // productCode -> {opt, other, wrongCode, subFor} — dropdown choice for the difference reason
   varianceReasons: {},    // productCode -> reason text, required when entered qty != SAP current stock
   sapShowZero: false,     // toggle to reveal zero-current-stock SAP lines
   sapSearch: '',
@@ -1107,7 +1119,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-22.148';
+const APP_VERSION = '2026-12-23.149';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2398,12 +2410,12 @@ async function handleSapUpload(file){
 
   state.sapUpload = { fileName: file.name, uploadedAt: new Date().toISOString(), rows };
   state.draftItems = {};
-  state.varianceReasons = {};
+  state.varianceReasons = {}; state.varianceSel = {};
   state.sapShowZero = false;
   state.sapSearch = '';
   state.submitCat = null;
   state.sapMissingOnlyFilter = false;
-  await saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload: state.sapUpload, varianceReasons:{}});
+  await saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload: state.sapUpload, varianceReasons:{}, varianceSel:{}});
 }
 
 // Forces CNF/product codes to strings on any submission data entering the
@@ -2900,7 +2912,8 @@ function restoreCnfSessionFast_(cnf){
     state.draftItems = draftMatchesToday ? draft.items : {};
     state.sapUpload = draftMatchesToday ? (draft.sapUpload||null) : null;
     state.varianceReasons = draftMatchesToday ? (draft.varianceReasons||{}) : {};
-  }catch(e){ state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; }
+    state.varianceSel = draftMatchesToday ? (draft.varianceSel||{}) : {};
+  }catch(e){ state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; state.varianceSel = {}; }
 }
 async function syncCnfSessionInBackground_(cnf){
   await Promise.allSettled([forceSyncMasters(), state.auditor ? Promise.resolve() : loadMessagesForCnf(cnf.code)]);
@@ -3207,7 +3220,7 @@ function doLogout(sessionAlreadyDead){
     ['masters','submissions','currentSnapshots','masterSyncedAt','importedBackup','reportSync'].forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX+k); }catch(e){} });
   }
   state.role = null; state.cnfUser = null; state.adminUser = null; state.misUser = null; state.scUser = null; state.auditor = null; state.scMyAudits = [];
-  state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {};
+  state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; state.varianceSel = {};
   state.loginError = null; state.sideOpen = false;
   clearRememberedSession(); // an explicit logout always forgets, even if "remember me" was checked at login
 }
@@ -3441,7 +3454,7 @@ function CnfSubmit(){
     baseRows = activeGroup ? activeGroup.rows : [];
   }
   const nonZeroCount = baseRows.filter(r=>r.currentStockKg>0).length;
-  let rows = state.sapMissingOnlyFilter ? baseRows : baseRows.filter(r => state.sapShowZero || r.currentStockKg > 0);
+  let rows = state.sapMissingOnlyFilter ? baseRows : baseRows.filter(r => state.sapShowZero || r.currentStockKg > 0 || r.extra);
   if(state.sapSearch) rows = rows.filter(r => r.name.toLowerCase().includes(state.sapSearch.toLowerCase()) || r.code.toLowerCase().includes(state.sapSearch.toLowerCase()));
 
   const filledTotal = Object.values(state.draftItems).filter(batches=>(batches||[]).some(b=>b.qty!==undefined && b.qty!=='')).length;
@@ -3575,6 +3588,7 @@ function enteredKgFor(code){
 // progress counts (Pending, category-complete, required-remaining) and
 // the actual submit-blocking check below always agree with each other.
 function batchFilled(code){
+  if(isSpecialVar_(code)) return true; // not received / wrong product — recorded without an MFD
   const batches = state.draftItems[code] || [];
   return batches.some(b=>b.qty!==undefined && b.qty!=='' && b.mfd);
 }
@@ -3626,6 +3640,7 @@ function fmtKg(n){
 // clears any filter/search that could hide that card, scrolls it into the
 // middle of the screen, flashes it, and puts the cursor in the field that
 // needs attention (field: 'mfd' | 'qty'). Used by every submit-time error.
+const jumpToReason_ = (code)=>{ goToProductCard(code, 0, 'qty'); setTimeout(()=>openReasonPopup_(code), 450); };
 function goToProductCard(code, idx, field){
   const p = state.masters.products.find(pp=>pp.code===code);
   const sapRow = state.sapUpload ? state.sapUpload.rows.find(r=>r.code===code) : null;
@@ -3719,16 +3734,100 @@ const VARIANCE_TOLERANCE_KG = 0.05;
 function roundedDiffKg(a, b){ return Math.round((a-b)*100)/100; }
 function withinTolerance(diff){ return Math.abs(diff) <= VARIANCE_TOLERANCE_KG; }
 
+
+// ===== Difference reasons: dropdown + auto-filled difference =====
+// The CNF picks a standard reason; the app writes the difference itself
+// ("30 KG SHORT - Godown short"), so spelling mistakes and wrong numbers
+// can't creep in. "Others" lets them type. Two special cases need no MFD:
+//   - Stock not received  (in SAP, not physically there)  -> recorded as 0 kg, SAP kg short
+//   - Wrong product       (another product came instead)  -> source product short,
+//                            the product that actually came is entered with its own MFD
+const VAR_OPTS = {
+  short:  [['stock_missing','Stock Missing'],['short_delivery','Delivery Short'],['delivery_mismatch','Delivery Mismatch'],['damage','Damaged Stock'],['other','Others']],
+  excess: [['extra_delivery','Delivery Excess'],['delivery_mismatch','Delivery Mismatch'],['other','Others']]
+};
+function varSel_(code){ return (state.varianceSel && state.varianceSel[code]) || null; }
+function isSpecialVar_(code){ const o = (varSel_(code)||{}).opt; return o==='not_received' || o==='wrong_product'; }
+function varProdName_(code){ const p = state.masters.products.find(pp=>pp.code===code); return p ? p.name : code; }
+function varDirOf_(diff){ return diff<0 ? 'short' : 'excess'; }
+// The final saved text — always recomputed from the CURRENT quantities, so
+// the number can never go stale after a CNF corrects a quantity.
+function reasonText_(code){
+  const sel = varSel_(code);
+  const legacy = ((state.varianceReasons && state.varianceReasons[code])||'').trim();
+  if(!sel || !sel.opt) return legacy;
+  const row = state.sapUpload && state.sapUpload.rows.find(r=>r.code===code);
+  if(!row) return legacy;
+  const entered = isSpecialVar_(code) ? 0 : enteredKgFor(code);
+  const diff = roundedDiffKg(entered, row.currentStockKg);
+  if(withinTolerance(diff) && !isSpecialVar_(code)) return '';
+  const dir = varDirOf_(diff), q = `${fmtKg(Math.abs(diff))} KG ${dir==='short'?'SHORT':'EXCESS'}`;
+  if(sel.opt==='not_received') return `${q} - Not Received By CNF`;
+  if(sel.opt==='wrong_product') return sel.wrongCode ? `${q} - Different product: received ${varProdName_(sel.wrongCode)} (${sel.wrongCode}) instead` : '';
+  if(sel.opt==='wrong_received') return sel.subFor && dir==='excess' ? `${q} - Different product received instead of ${varProdName_(sel.subFor)} (${sel.subFor})` : '';
+  const valid = (VAR_OPTS[dir]||[]).some(o=>o[0]===sel.opt) || (sel.opt==='wrong_received');
+  if(!valid) return '';
+  if(sel.opt==='other'){ const t = String(sel.other||'').trim(); return t ? `${q} - ${t}` : ''; }
+  const lab = (VAR_OPTS.short.concat(VAR_OPTS.excess).find(o=>o[0]===sel.opt)||[])[1];
+  return lab ? `${q} - ${lab}` : '';
+}
+function varBlockHtml_(code, ctx){
+  // ctx: {sapRow, filled, diff, needsReason, forModal}
+  const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const sel = varSel_(code)||{};
+  const p = state.masters.products.find(pp=>pp.code===code);
+  if(sel.opt==='not_received' || sel.opt==='wrong_product'){
+    const txt = reasonText_(code);
+    return `<div class="reason-row var-special" data-varblock="${code}"><div class="var-special-t">${sel.opt==='not_received'?'⛔ Not Received By CNF':'🔁 Different product received'}</div>
+      <div class="var-special-s">${esc(txt)}<br>No MFD needed for this product — SAP stock is recorded as short.</div>
+      <button type="button" class="btn btn-ghost btn-sm" data-varundo="${code}">Undo</button></div>`;
+  }
+  if(sel.opt==='wrong_pending'){
+    const opts = state.masters.products.filter(pp=>pp.code!==code).map(pp=>`<option value="${esc(pp.name)} (${pp.code})"></option>`).join('');
+    return `<div class="reason-row var-special" data-varblock="${code}"><div class="var-special-t">🔁 Which product came instead?</div>
+      <input type="text" list="dl_${code}" data-wrongsearch="${code}" placeholder="Search product name or code…" autocomplete="off" style="width:100%;">
+      <datalist id="dl_${code}">${opts}</datalist>
+      <div class="var-special-s">Choose it from the list. Then enter its MFD and quantity — it will be added under its own category.</div>
+      <button type="button" class="btn btn-ghost btn-sm" data-varundo="${code}">Cancel</button></div>`;
+  }
+  if(!ctx.filled){
+    const row = ctx.sapRow;
+    if(row && row.currentStockKg>0 && !row.extra){
+      return `<div class="var-quick" data-varblock="${code}"><span>Another product sent instead?</span>
+        <button type="button" class="chip" data-wrongbtn="${code}">Different product received</button></div>`;
+    }
+    return '';
+  }
+  if(!ctx.needsReason){
+    const legacy = state.varianceReasons[code]||'';
+    return `<div class="reason-row reason-row-optional" data-varblock="${code}"><label>Note (optional)</label>
+      <input type="text" data-reasoncode="${code}" placeholder="Matches SAP — add a note if you want to record anything" value="${esc(legacy)}"></div>`;
+  }
+  const dir = varDirOf_(ctx.diff);
+  let list = (VAR_OPTS[dir]||[]).slice();
+  if(sel.subFor && dir==='excess') list.unshift(['wrong_received',`Received instead of ${varProdName_(sel.subFor)}`]);
+  const cur = sel.opt && list.some(o=>o[0]===sel.opt) ? sel.opt : '';
+  const txt = reasonText_(code);
+  return `<div class="reason-row ${ctx.forModal?'':''}" data-varblock="${code}">
+    <label>Difference <b class="vdir-${dir}">${fmtKg(Math.abs(ctx.diff))} kg ${dir==='short'?'SHORT':'EXCESS'}</b> vs SAP — select reason (required)</label>
+    <select data-reasonopt="${code}"><option value="">Select reason…</option>${list.map(o=>`<option value="${o[0]}" ${cur===o[0]?'selected':''}>${esc(o[1])}</option>`).join('')}</select>
+    ${cur==='other' ? `<input type="text" data-reasonother="${code}" placeholder="Type the reason (in English)" value="${esc(sel.other||'')}" style="margin-top:6px;">` : ''}
+    ${txt ? `<div class="var-preview">Will be saved as: <b>${esc(txt)}</b></div>` : ''}
+  </div>`;
+}
+
 function hasUnresolvedVariance(code){
   if(!state.sapUpload) return false;
   const row = state.sapUpload.rows.find(r=>r.code===code);
   if(!row) return false;
+  if((varSel_(code)||{}).opt==='wrong_pending') return true; // chose "wrong product" but hasn't picked which one
+  if(isSpecialVar_(code)) return false;
   const batches = state.draftItems[code] || [];
   const anyEntered = batches.some(b=>b.qty!==undefined && b.qty!=='');
   if(!anyEntered) return false; // nothing entered yet — not a variance until they start entering
   const entered = enteredKgFor(code);
   const diff = roundedDiffKg(entered, row.currentStockKg);
-  return !withinTolerance(diff) && !(state.varianceReasons[code] && state.varianceReasons[code].trim());
+  return !withinTolerance(diff) && !reasonText_(code);
 }
 
 // Every product across EVERY category (not just whichever one the CNF
@@ -3760,7 +3859,7 @@ function VarianceReasonModal_(){
         return `<div style="padding:10px 4px;border-bottom:1px solid rgba(255,255,255,.08);">
           <div style="font-size:13px;font-weight:600;">${r.name || (p&&p.name) || r.code} <span style="font-family:var(--mono);font-size:10.5px;font-weight:400;color:var(--wheat-dim);">${r.code}${p?' · '+p.category:''}</span></div>
           <div style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);margin:2px 0 6px;">SAP ${fmtKg(r.currentStockKg)}kg · Entered ${fmtKg(entered)}kg · Diff ${diff>0?'+':''}${fmtKg(diff)}kg</div>
-          <input type="text" data-modalreasoncode="${r.code}" placeholder="e.g. Damage, unrecorded dispatch, counting error…" value="${state.varianceReasons[r.code]||''}" style="width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--line);box-sizing:border-box;">
+          <div class="var-modal">${varBlockHtml_(r.code,{sapRow:r,filled:true,diff,needsReason:true,forModal:true})}</div>
         </div>`;
       }).join('') || `<div style="padding:16px 4px;text-align:center;color:var(--wheat-dim);">✓ All resolved — you can close this and submit.</div>`}
     </div>
@@ -3817,7 +3916,8 @@ function SapProductRow(sapRow){
   const totalKg = enteredKgFor(p.code);
   const diff = filled ? roundedDiffKg(totalKg, sapRow.currentStockKg) : null;
   const needsReason = filled && diff!==null && !withinTolerance(diff);
-  const reasonFilled = state.varianceReasons[p.code] && state.varianceReasons[p.code].trim();
+  const reasonFilled = reasonText_(p.code);
+  const special = isSpecialVar_(p.code) || (varSel_(p.code)||{}).opt==='wrong_pending';
   // Straight from THIS CNF's own file (Column M), not Product Master's
   // global default — see safetyNormFor's comment for why that distinction
   // matters. sapRow always wins here since it's this exact upload's own
@@ -3827,7 +3927,7 @@ function SapProductRow(sapRow){
   const hasSafetyNorm = safetyNorm>0;
   const belowSafety = filled && hasSafetyNorm && totalKg < safetyNorm;
   return `
-  <div class="prow ${filled?'filled':''} ${needsReason && !reasonFilled?'needs-reason':''}" data-prow="${p.code}">
+  <div class="prow ${filled||isSpecialVar_(p.code)?'filled':''} ${needsReason && !reasonFilled?'needs-reason':''}" data-prow="${p.code}">
     <div class="pinfo">
       <div class="pname">${p.name} <span class="cat-pill">${p.category}</span></div>
       <div class="pmeta">${p.code} · SAP Current Stock <b>${fmtKg(sapRow.currentStockKg)}kg</b>${formatUomEquivalents(sapRow.currentStockKg, p)}${filled?` · Entered <b>${fmtKg(totalKg)}kg</b>${formatUomEquivalents(totalKg, p)}`:''}
@@ -3835,14 +3935,12 @@ function SapProductRow(sapRow){
       </div>
       <div class="pmeta2">Approved Order <b>${(sapRow.approvedOrder||0).toLocaleString('en-IN',{maximumFractionDigits:1})}</b> · Pending Order <b>${(sapRow.pendingOrder||0).toLocaleString('en-IN',{maximumFractionDigits:1})}</b> · ${hasSafetyNorm ? `Safety Norm <b>${safetyNorm}kg</b>` : `<span class="badge unknown">No Safety Norm Set</span>`}${belowSafety?` · <span class="badge low">Below Safety — short ${fmtKg(safetyNorm-totalKg)}kg</span>`:''}${pcPerBag(p) ? ` · 1 BAG = ${p.bagToKg}kg = ${pcPerBag(p)} PC` : ''}</div>
     </div>
-    <div class="batchlist">
+    ${special ? '' : `<div class="batchlist">
       ${batches.map((b,i)=>BatchRow(p,b,i,batches.length)).join('')}
     </div>
-    <button class="addbatch-btn" data-addbatch="${p.code}">+ Add another MFD batch</button>
-    ${filled ? `<div class="reason-row ${needsReason?'':'reason-row-optional'}">
-      <label>${needsReason ? 'Reason for difference (required)' : 'Note (optional)'}</label>
-      <input type="text" data-reasoncode="${p.code}" placeholder="${needsReason ? 'e.g. Damage, unrecorded dispatch, counting error…' : 'Matches SAP — add a note if you want to record anything'}" value="${state.varianceReasons[p.code]||''}">
-    </div>` : ''}
+    <button class="addbatch-btn" data-addbatch="${p.code}">+ Add another MFD batch</button>`}
+    ${(varSel_(p.code)||{}).subFor ? `<div class="var-banner">Received instead of <b>${varProdName_(varSel_(p.code).subFor)}</b> — enter its MFD and quantity below.</div>` : ''}
+    ${varBlockHtml_(p.code, {sapRow, filled, diff, needsReason})}
   </div>`;
 }
 
@@ -3968,7 +4066,7 @@ function CnfReports(){
         <td class="mono">${it.code}</td><td>${it.name}</td><td>${it.category}</td>
         <td class="mono">${it.qty}</td><td class="mono">${it.uom}</td><td class="mono">${it.kgQty.toFixed(1)}</td>
         <td class="mono">${hasSap?it.sapQtyKg.toFixed(1):'—'}</td>
-        <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `<span style="color:var(--red);font-size:11.5px;">${it.varianceReason||'(no reason given)'}</span>`}</td>
+        <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `${it.varianceReason ? varChipHtml_(it.varianceReason, diff) : '<span style="color:var(--red);font-size:11.5px;">(no reason given)</span>'}`}</td>
         <td class="mono dt">${fmtD(it.mfd)||'—'}</td><td class="mono">${st.age??'—'}</td>
         <td><span class="badge ${st.cls}">${ageShown_(st.label)}</span></td>
       </tr>`;
@@ -4024,7 +4122,7 @@ function buildSubmissionItems(){
         code, name:p.name, category:p.category, qty:Number(b.qty)||0, uom:b.uom||p.defaultUOM,
         kgQty: convertToKg(p, b.qty, b.uom||p.defaultUOM), mfd: b.mfd||'',
         sapQtyKg: sapRow ? sapRow.currentStockKg : null,
-        varianceReason: sapRow ? (state.varianceReasons[code]||'') : '',
+        varianceReason: sapRow ? reasonText_(code) : '',
         approvedOrder: sapRow ? (sapRow.approvedOrder||0) : null,
         pendingOrder: sapRow ? (sapRow.pendingOrder||0) : null,
         // CNF × product-code specific — straight from THIS CNF's own SAP
@@ -4033,6 +4131,20 @@ function buildSubmissionItems(){
         // never a different CNF's number or today's Product Master default.
         safetyStockKg: sapRow && sapRow.safetyStockKg!=null ? sapRow.safetyStockKg : null
       });
+    });
+  });
+  // Stock not received / wrong product sent: no MFD, physically 0 kg — the SAP
+  // quantity is recorded as short so it is highlighted in every report.
+  Object.keys(state.varianceSel||{}).forEach(code=>{
+    if(!isSpecialVar_(code)) return;
+    const p = state.masters.products.find(pp=>pp.code===code);
+    const sapRow = state.sapUpload ? state.sapUpload.rows.find(r=>r.code===code) : null;
+    if(!p || !sapRow) return;
+    items.push({
+      code, name:p.name, category:p.category, qty:0, uom:'KG', kgQty:0, mfd:'',
+      sapQtyKg: sapRow.currentStockKg, varianceReason: reasonText_(code),
+      approvedOrder: sapRow.approvedOrder||0, pendingOrder: sapRow.pendingOrder||0,
+      safetyStockKg: sapRow.safetyStockKg!=null ? sapRow.safetyStockKg : null
     });
   });
   return items;
@@ -5176,7 +5288,7 @@ function buildReportRows(){
     selfLife:r.ageStatus.life??'', remaining:r.ageStatus.remaining??'', ageStatus:r.ageStatus.label,
     safetyNorm:safetyNormFor(r.item, r.product), safetyStatus:safetyStatusLabel(r.safetyStatus),
     safetyShortfall: r.safetyStatus==='low' ? (safetyNormFor(r.item,r.product)-r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '',
-    sapQtyKg:r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', varianceReason:r.item.varianceReason||'',
+    sapQtyKg:r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', varianceReason:tidyReason_(r.item.varianceReason),
     stockDate:r.sub.date, submissionId:r.sub.id, submittedBy:submittedByText(r.sub)
   }));
 }
@@ -5328,7 +5440,7 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
     const wsSummary = wb.addWorksheet('Summary');
     wsSummary.columns = [{width:34},{width:34}];
     let r = writeMeta(wsSummary, 2);
-    summaryRows.forEach(([label,value])=>{
+    summaryRows.forEach(([label,value,vst])=>{
       const isHeading = value==='' && label!=='' && label===label.toUpperCase();
       const row = wsSummary.getRow(r);
       row.getCell(1).value = label; row.getCell(2).value = value;
@@ -5339,6 +5451,9 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
       } else if(label!==''){
         row.getCell(1).font = {bold:true};
         row.getCell(1).fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFF6EED4'}};
+      }
+      if(vst){
+        [1,2].forEach(ci=>{ const c = row.getCell(ci); c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF'+vst.bg.replace('#','')}}; c.font = {bold:!!vst.bold, size:vst.size||11, color:{argb:'FF'+vst.fg.replace('#','')}}; });
       }
       r++;
     });
@@ -5398,7 +5513,8 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
       const isStatus = statusColIndex!=null && i===statusColIndex;
       const COLS = statusColors || AGEING_STATUS_COLORS;
       const c = isStatus ? Object.keys(COLS).map(k=>COLS[String(val).startsWith(k)?k:null]).find(Boolean) : null;
-      const cs = cellStyleFn ? cellStyleFn(r - firstDataRow, i, val) : null;
+      const vh = headers[i];
+      const cs = (cellStyleFn ? cellStyleFn(r - firstDataRow, i, val) : null) || ((vh==='Variance Reason'||vh==='Variance Type'||vh==='Variance (kg)') ? varCellStyle_(vh, val) : null);
       if(cs){ cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF'+cs.bg.replace('#','')}}; cell.font = {bold:!!cs.bold, size:10, color:{argb:'FF'+cs.fg.replace('#','')}}; }
       if(c){ cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF'+c.bg.replace('#','')}}; cell.font = {bold:true, size:10, color:{argb:'FF'+c.fg.replace('#','')}}; }
     });
@@ -6058,6 +6174,16 @@ function MisOverview(){
   const donutColors = {fresh:'#27ae60',normal:'#5dade2',ageing:'#f0c419',critical:'#8b1a1a',expiring:'#d63c32',expired:'#3b0d0d'};
   const statusLabels = {fresh:'Fresh',normal:'Normal',ageing:'Ageing',critical:'Ageing ▲',expiring:'Near Expiry',expired:'Expired'};
 
+  const varSb_ = (()=>{ const recs = varianceRecords_(rows); return recs.length ? varSubtotals_(recs) : null; })();
+  const varCards_ = varSb_ ? (()=>{
+    const f = n=>Number(n).toLocaleString('en-IN',{maximumFractionDigits:1});
+    const card = (title, kg, n, K, hint)=>`<div class="kpi-card-v2" style="--kpi-accent:${K.head};--kpi-accent-bg:${K.bg};cursor:default;"><div class="kpi-label">${title}</div><div class="kpi-value" style="color:${K.valc||K.head};">${f(kg)}<span style="font-size:13px;font-weight:500;"> kg</span></div><div class="kpi-hint">${n} product${n===1?'':'s'} · ${hint}</div></div>`;
+    return `<div class="panel-card" style="padding-bottom:6px;"><h4 style="margin:0 0 10px;"><span>Variance vs SAP — entered stock compared with SAP stock</span>${varSb_.noReason?`<span style="color:var(--red);font-size:11px;font-weight:600;"> · ${varSb_.noReason} without a reason</span>`:''}</h4>
+      <div class="kpi-grid-v2" style="margin-bottom:10px;">`
+      + card('Total Mismatch', varSb_.gross, varSb_.n, {head:'#8fa3b8', bg:'#dfe4ea', fg:'#14212e', valc:'#d5dde6'}, 'all differences')
+      + VAR_ORDER.filter(k=>varSb_.t[k].n).map(k=>card(VAR_KINDS[k].label, varSb_.t[k].kg, varSb_.t[k].n, VAR_KINDS[k], {short:'entered less than SAP', excess:'entered more than SAP', damage:'damaged / expired', notrecv:'in SAP, not received', wrong:'another product came'}[k])).join('')
+      + `</div></div>`;
+  })() : '';
   return `
   <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
     <div>
@@ -6098,6 +6224,7 @@ function MisOverview(){
       ${overdueCnfs.length ? `<div class="kpi-hint">click to ${state.overdueExpanded?'collapse':'expand'} list ›</div>` : ''}
     </button>
   </div>
+  ${varCards_}
   ${overdueCnfs.length ? `<div class="panel-card" style="border-color:var(--red);">
     <h4 style="color:var(--red);cursor:pointer;" id="btnToggleOverdue">
       <span>⚠ Overdue Stock Submissions <span style="font-family:var(--mono);font-size:10px;font-weight:400;opacity:.75;">(${overdueCnfs.length})</span></span>
@@ -6176,7 +6303,7 @@ function MisStockTable(){
         <td class="mono"><b>${r.cnf.code}</b></td><td>${r.cnf.name}</td><td class="mono"><b>${r.product.code}</b></td><td>${r.product.name}</td><td>${r.product.category}</td>
         <td class="mono">${r.item.qty}</td><td class="mono">${r.item.uom}</td><td class="mono">${r.item.kgQty.toFixed(1)}</td>
         <td class="mono">${hasSap?r.item.sapQtyKg.toFixed(1):'—'}</td>
-        <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `<span style="color:var(--red);font-size:11.5px;">${r.item.varianceReason||'(no reason given)'}</span>`}</td>
+        <td>${!hasSap ? '—' : withinTolerance(diff) ? '<span class="badge ok">Matches</span>' : `${r.item.varianceReason ? varChipHtml_(r.item.varianceReason, diff) : '<span style="color:var(--red);font-size:11.5px;">(no reason given)</span>'}`}</td>
         <td class="mono dt">${fmtD(r.item.mfd)||'—'}</td><td class="mono">${r.ageStatus.age??'—'}</td>
         <td><span class="badge ${r.ageStatus.cls}">${ageShown_(r.ageStatus.label)}</span></td>
         <td><span class="badge ${safetyBadgeClass(r.safetyStatus)}">${safetyStatusLabel(r.safetyStatus)}</span></td>
@@ -6721,8 +6848,20 @@ function buildMisExportRowsBase_(rows){
     const pcEquiv = r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '';
     const safetyNorm = safetyNormFor(r.item,r.product);
     const shortfall = r.safetyStatus==='low' ? (safetyNorm - r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '';
-    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', r.item.varianceReason||'', r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(hasBill_ ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
+    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', tidyReason_(r.item.varianceReason), r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(hasBill_ ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
   });
+  // Variance (kg) + Variance Type: one figure per CNF + product (on its first row), so a column total is right.
+  const vi = headers.indexOf('Variance Reason');
+  if(vi>-1){
+    const info = new Map(); varianceRecords_(rows).forEach(o=>info.set(o.cnf.code+'||'+o.code, o));
+    const seen = new Set();
+    headers.splice(vi+1, 0, 'Variance (kg)', 'Variance Type');
+    dataRows.forEach((dr,i)=>{
+      const r = rows[i], key = r.cnf.code+'||'+r.product.code; let kg='', ty='';
+      if(!seen.has(key)){ seen.add(key); const o = info.get(key); if(o){ kg = o.diff; ty = VAR_KINDS[o.kind].label; } }
+      dr.splice(vi+1, 0, kg, ty);
+    });
+  }
   return {headers, dataRows, statusColIndex: headers.indexOf('Ageing Status')};
 }
 
@@ -7336,6 +7475,7 @@ function buildMisPivotSummaryRows(rows){
     ['CNFs Represented', new Set(rows.map(r=>r.cnf.code)).size],
     ['Below Safety Stock', belowSafety],
     ['',''],
+    ...varianceSummaryRows_(rows),
     ['STOCK BY CATEGORY (kg)',''],
     ...Object.entries(byCategory).sort((a,b)=>b[1]-a[1]).map(([cat,kg])=>[cat, kgFmt(kg)]),
     ['',''],
@@ -7463,7 +7603,7 @@ const EML_COLS = [
   {k:'safety',  label:'Safety Status',       def:false, get:r=>safetyStatusLabel(r.safetyStatus), pill:r=>EML_SAFE_COL[r.safetyStatus]||EML_SAFE_COL['no-norm']},
   {k:'short',   label:'Shortfall (kg)',      def:false, get:r=>{ if(r.safetyStatus==='low') return (safetyNormFor(r.item,r.product)-r.item.kgQty).toFixed(1); return r.safetyStatus==='ok' ? 'No Shortfall' : ''; }, right:true},
   {k:'sap',     label:'SAP Qty (kg)',        def:false, get:r=>r.item.sapQtyKg!=null ? Number(r.item.sapQtyKg).toFixed(2) : '', right:true},
-  {k:'variance',label:'Variance Reason',     def:false, get:r=>r.item.varianceReason||''},
+  {k:'variance',label:'Variance Reason',     def:false, get:r=>tidyReason_(r.item.varianceReason)},
   {k:'appr',    label:'Approved Order - Kg', def:true,  get:r=>ordersFor_(r.cnf.code,r.product.code).appr, num:true},
   {k:'pend',    label:'Pending Order - Kg',  def:true,  get:r=>ordersFor_(r.cnf.code,r.product.code).pend, num:true},
   {k:'order',   label:'Order To Be Taken',   def:true,  get:r=>{const o=ordersFor_(r.cnf.code,r.product.code); return orderToBeTaken_(r.item.kgQty,o.appr,o.pend);}, num:true, order:true},
@@ -8017,6 +8157,198 @@ function srNotMatchedFooter_(modeTxt){
     'Note: the Sales Register has no batch / M.F.D., so billing is reduced from the oldest M.F.D. first. Stock received after the submission has no M.F.D. in the register, so it is shown here but NOT added to the stock in the main report.',
   ];
 }
+
+// ===== Variance Report helpers (entered stock vs SAP stock) =====
+const VAR_KINDS = {
+  notrecv:{label:'Not Received By CNF', bg:'#fde2c8', fg:'#8a3b00', head:'#e67e22'},
+  wrong:  {label:'Different Product',      bg:'#ead9f7', fg:'#5b2a86', head:'#8e44ad'},
+  damage: {label:'Damage / Expired',   bg:'#f6d3d3', fg:'#8b1a1a', head:'#c0392b'},
+  short:  {label:'Short',              bg:'#fadbd8', fg:'#922b21', head:'#cb4335'},
+  excess: {label:'Excess',             bg:'#fdebd0', fg:'#9c640c', head:'#d68910'}
+};
+const VAR_ORDER = ['wrong','damage','short','excess'];
+function varKind_(reason, diff){
+  const t = String(reason||'').toLowerCase();
+  if(/(wrong|different) product/.test(t)) return 'wrong';
+  if(/damage|expired/.test(t)) return 'damage';
+  return diff<0 ? 'short' : 'excess';
+}
+function varKindFromLabel_(label){ return VAR_ORDER.find(k=>VAR_KINDS[k].label===label) || null; }
+// One record per CNF + product that differs from SAP (or was marked not received / wrong product).
+function varianceRecords_(rows){
+  const m = new Map();
+  (rows||[]).forEach(r=>{
+    const it = r.item, key = r.cnf.code+'||'+r.product.code;
+    let o = m.get(key);
+    if(!o){ o = {cnf:r.cnf, code:r.product.code, name:r.product.name, category:r.product.category, entered:0, sap:null, reason:''}; m.set(key,o); }
+    o.entered += Number(it.kgQty)||0;
+    if(it.sapQtyKg!=null && it.sapQtyKg!==''){ o.sap = Math.max(o.sap==null?0:o.sap, Number(it.sapQtyKg)||0); }
+    if(it.varianceReason) o.reason = it.varianceReason;
+  });
+  const out = [];
+  m.forEach(o=>{
+    if(o.sap==null) return;
+    o.diff = Math.round((o.entered-o.sap)*100)/100;
+    o.reason = tidyReason_(o.reason, o.diff);
+    const special = /(wrong|different) product/i.test(o.reason);
+    if(Math.abs(o.diff)<=VARIANCE_TOLERANCE_KG && !special) return;
+    o.kind = varKind_(o.reason, o.diff); o.noReason = !String(o.reason||'').trim();
+    out.push(o);
+  });
+  out.sort((a,b)=> VAR_ORDER.indexOf(a.kind)-VAR_ORDER.indexOf(b.kind) || String(a.cnf.name).localeCompare(String(b.cnf.name)) || Math.abs(b.diff)-Math.abs(a.diff));
+  return out;
+}
+function varSubtotals_(recs){
+  const t = {}; VAR_ORDER.forEach(k=>t[k]={n:0,kg:0});
+  let net = 0, noReason = 0, gross = 0;
+  recs.forEach(o=>{ t[o.kind].n++; t[o.kind].kg += Math.abs(o.diff); gross += Math.abs(o.diff); net += o.diff; if(o.noReason) noReason++; });
+  return {t, net:Math.round(net*100)/100, gross:Math.round(gross*100)/100, noReason, n:recs.length};
+}
+function varCellStyle_(header, val){
+  if(val==null || val==='') return null;
+  let kind = null;
+  if(header==='Variance Type') kind = varKindFromLabel_(val);
+  else if(header==='Variance Reason') kind = varKind_(val, /excess/i.test(val)?1:-1);
+  else if(header==='Variance (kg)') kind = Number(val)<0 ? 'short' : 'excess';
+  const k = kind && VAR_KINDS[kind];
+  return k ? {bg:k.bg, fg:k.fg, bold:header!=='Variance Reason'} : null;
+}
+
+// ---- Legacy free-text reasons: fix spelling / format at display time (stored data is never changed) ----
+const REASON_FIX_ = [
+  [/\bdel[ie]+very\b|\bdeliver\b/gi,'Delivery'], [/\bgod[ao]+w?n\b|\bgodawn\b|\bgodwn\b|\bgodaun\b/gi,'Godown'],
+  [/\bmis+ ?match(?:ed)?\b/gi,'Mismatch'], [/\bmordern\b|\bmodren\b|\bmoderan\b/gi,'Modern'],
+  [/\bexces\b|\bexcesss\b|\bexcss\b/gi,'Excess'], [/\bauidt\b|\baduit\b|\baudt\b/gi,'Audit'],
+  [/\bexrtra\b|\bextar\b|\bextrs\b/gi,'Extra'], [/\bshortage\b|\bshortge\b|\bshotr\b/gi,'Short'],
+  [/\bdamade\b|\bdamge\b|\bdamag\b/gi,'Damage'], [/\bavailabe\b|\bavailble\b/gi,'Available'],
+  [/\btranspoter\b|\btransportor\b/gi,'Transporter'], [/\btranspot\b/gi,'Transport'],
+  [/\bsearhing\b|\bsearchng\b/gi,'Searching'], [/\blose\b(?= stock)/gi,'Loose'], [/\bexcesd\b/gi,'Excess']
+];
+const REASON_CANON_ = { // plain wording -> [direction|null (use sign of diff), cause]
+  'short':['SHORT',''], 'excess':['EXCESS',''], 'extra':['EXCESS',''],
+  'godown short':['SHORT',''], 'short godown':['SHORT',''], 'godown excess':['EXCESS',''], 'excess godown':['EXCESS',''],
+  'delivery short':['SHORT','Delivery Short'], 'short delivery':['SHORT','Delivery Short'],
+  'delivery excess':['EXCESS','Delivery Excess'], 'excess delivery':['EXCESS','Delivery Excess'], 'extra delivery':['EXCESS','Delivery Excess'],
+  'delivery mismatch':[null,'Delivery Mismatch'], 'mismatch':[null,'Delivery Mismatch'],
+  'damage':[null,'Damaged Stock'], 'damaged':[null,'Damaged Stock'], 'damaged stock':[null,'Damaged Stock'], 'damage stock':[null,'Damaged Stock']
+};
+function tidyReason_(raw, diff){
+  let t = String(raw==null?'':raw).replace(/\s+/g,' ').trim();
+  if(!t) return '';
+  if(/^[\d.]+ KG (SHORT|EXCESS) - /.test(t)) return t;               // already in the structured format
+  REASON_FIX_.forEach(([re,w])=>{ t = t.replace(re,w); });
+  t = t.replace(/(\d)\s*(kg|gm|g)\b/gi,(m,d,u)=>d+' '+(u.toLowerCase()==='g'?'GM':u.toUpperCase()));
+  const low = t.toLowerCase();
+  const mq = low.match(/^(\d[\d,]*(?:\.\d+)?)\s*kg\b/) || low.match(/^(\d[\d,]*(?:\.\d+)?)(?=\s+(?:short|excess)\b)/);
+  if(mq){
+    const rest = low.slice(mq[0].length).replace(/[-.,]/g,' ').replace(/\b(for|in|from|at|of|the|kg)\b/g,' ').replace(/\s+/g,' ').trim();
+    const c = REASON_CANON_[rest];
+    if(c){
+      const n = Number(mq[1].replace(/,/g,''));
+      const dir = c[0] || (diff==null ? null : (diff<0?'SHORT':'EXCESS'));
+      if(dir) return `${Number.isFinite(n)?n+' KG ':''}${dir}${c[1]?' - '+c[1]:''}`.trim();
+    }
+  }
+  t = t.replace(/\s*[.;,]+\s*$/,'').replace(/\s+-\s*(?=-)/g,' ').replace(/\s+-\s+/g,' - ').trim();
+  t = t.toLowerCase().replace(/(^|[\s(&,\/-])([a-z])/g,(m,a,b)=>a+b.toUpperCase());
+  return t.replace(/\bKg\b/g,'KG').replace(/\bGm\b/g,'GM').replace(/\bIbt\b/g,'IBT').replace(/\bSap\b/g,'SAP').replace(/\bPkt\b/g,'PKT').replace(/\bPcs\b/g,'PCS');
+}
+function varChipHtml_(reason, diff){
+  const k = VAR_KINDS[varKind_(reason, diff==null?-1:diff)];
+  const e = String(tidyReason_(reason,diff)||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return `<span style="background:${k.bg};color:${k.fg};border-radius:5px;padding:2px 6px;font-size:11.5px;font-weight:600;">${e}</span>`;
+}
+function varianceSheets_(rows){
+  const recs = varianceRecords_(rows);
+  if(!recs.length) return [];
+  const sh = {name:'Variance Report', title:'Variance Report — entered stock vs SAP stock', subtitle:'Grouped by type with subtotals · variance = entered − SAP (negative = short)',
+    headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP (kg)','Entered (kg)','Variance (kg)','Type','Reason'],
+    widths:[26,10,12,40,14,12,12,13,20,60], wrapCols:[9], rows:[], styles:[]};
+  const push = (row, st)=>{ sh.rows.push(row); sh.styles.push(st||null); };
+  const fm = n=>Math.round(n*100)/100;
+  VAR_ORDER.forEach(kind=>{
+    const list = recs.filter(o=>o.kind===kind); if(!list.length) return;
+    const K = VAR_KINDS[kind], st = {bg:K.bg, fg:K.fg, bold:true};
+    list.forEach(o=>{
+      const cs = {5:st, 6:st, 7:st, 8:st, 9:{bg:K.bg, fg:K.fg}};
+      if(o.noReason) cs[9] = {bg:'#c0392b', fg:'#ffffff', bold:true};
+      push([o.cnf.name, o.cnf.code, o.code, o.name, o.category, fm(o.sap), fm(o.entered), fm(o.diff), K.label, o.noReason?'NO REASON GIVEN':o.reason], cs);
+    });
+    const tot = list.reduce((t,o)=>t+Math.abs(o.diff),0);
+    const sub = {bg:K.head.replace('#','#'), fg:'#ffffff', bold:true}, cs = {}; for(let i=0;i<10;i++) cs[i]=sub;
+    push([`${K.label} — subtotal`, '', '', `${list.length} product${list.length===1?'':'s'}`, '', '', '', fm(tot), '', ''], cs);
+    push(null);
+  });
+  sh.rows.pop(); sh.styles.pop();
+  return [sh];
+}
+function varianceSummaryRows_(rows){
+  const recs = varianceRecords_(rows); if(!recs.length) return [];
+  const sb = varSubtotals_(recs), fm = n=>Math.round(n*10)/10;
+  const out = [['VARIANCE vs SAP (kg)',''],
+    [`TOTAL MISMATCH — ${sb.n} product${sb.n===1?'':'s'}`, fm(sb.gross), {bg:'#2c3e50', fg:'#ffffff', bold:true, size:12}]];
+  VAR_ORDER.forEach(k=>{ const K = VAR_KINDS[k];
+    out.push([`${K.label.toUpperCase()} — ${sb.t[k].n} product${sb.t[k].n===1?'':'s'}`, sb.t[k].n ? fm(sb.t[k].kg) : 0, sb.t[k].n ? {bg:K.bg, fg:K.fg, bold:true, size:11.5} : {bg:'#f4f6f7', fg:'#9aa5b1', size:11}]); });
+  out.push(['Net (Entered − SAP)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
+  if(sb.noReason) out.push(['⚠ Differences with NO reason (products)', sb.noReason, {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5}]);
+  out.push(['Product-wise list: see sheet "Variance Report"','']);
+  out.push(['','']);
+  return out;
+}
+function varianceEmailHtml_(recs, E, F, withCnfTable){
+  if(!recs.length) return '';
+  const sb = varSubtotals_(recs), kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:1});
+  const bd = 'border:2px solid #ffffff;';
+  const cards = [
+    {name:'Total Mismatch', head:'#2c3e50', bg:'#dfe4ea', fg:'#14212e', kg:sb.gross, n:sb.n, rule:'All differences vs SAP', always:true},
+    ...VAR_ORDER.map(k=>({name:VAR_KINDS[k].label, head:VAR_KINDS[k].head, bg:VAR_KINDS[k].bg, fg:VAR_KINDS[k].fg, kg:sb.t[k].kg, n:sb.t[k].n,
+      rule:{short:'Entered less than SAP', excess:'Entered more than SAP', damage:'Damaged / expired stock', notrecv:'In SAP, not received', wrong:'Another product came'}[k]})),
+    {name:'Net (Entered − SAP)', head:'#566573', bg:'#e8ecef', fg:'#1f2933', kg:sb.net, n:null, rule:'Short is negative', net:true}
+  ];
+  const row = fn=>'<tr>'+cards.map(fn).join('')+'</tr>';
+  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:10px 0 0 0;"><tr><td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #c0392b;padding:5px 10px;font-size:12px;font-weight:bold;${F}">Variance Report &mdash; entered stock vs SAP stock (all quantities in kg)${sb.noReason?` <span style="color:#c0392b;font-weight:bold;">&nbsp;&middot;&nbsp;${sb.noReason} product${sb.noReason===1?'':'s'} without a reason</span>`:''}</td></tr></table>`
+    + `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:4px 0 8px 0;">`
+    + row(c=>`<td width="130" bgcolor="${c.head}" align="center" style="background:${c.head};color:#ffffff;${bd}padding:6px 8px;text-align:center;font-size:12px;font-weight:bold;${F}">${c.name}</td>`)
+    + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:8px 8px 2px 8px;text-align:center;font-size:20px;font-weight:bold;${F}">${(c.n||c.always||c.net)?(c.net&&c.kg>0?'+':'')+kgf(c.kg):'&ndash;'}${(c.n||c.always||c.net)?' <span style="font-size:11px;font-weight:normal;">kg</span>':''}</td>`)
+    + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:0 8px 2px 8px;text-align:center;font-size:11px;font-weight:bold;${F}">${c.n==null?'&nbsp;':c.n+' product'+(c.n===1?'':'s')}</td>`)
+    + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:0 8px 6px 8px;text-align:center;font-size:10px;${F}">${c.rule}</td>`)
+    + `</table>`;
+  if(withCnfTable){
+    const by = {}; recs.forEach(o=>{ const g = by[o.cnf.code] || (by[o.cnf.code]={cnf:o.cnf, recs:[]}); g.recs.push(o); });
+    const cell = (txt,bg,fg,al,b)=>`<td bgcolor="${bg}" style="background:${bg};color:${fg};padding:4px 8px;border:2px solid #ffffff;font-size:12px;text-align:${al||'left'};${b?'font-weight:bold;':''}${F}">${txt}</td>`;
+    h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:2px 0 10px 0;"><tr>`
+      + ['CNF', 'Total Mismatch', ...VAR_ORDER.map(k=>VAR_KINDS[k].label), 'Net kg'].map((x,i)=>`<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:4px 8px;border:2px solid #ffffff;font-size:11px;font-weight:bold;text-align:${i?'right':'left'};${F}">${x}</td>`).join('') + `</tr>`;
+    Object.values(by).sort((a,b)=>String(a.cnf.name).localeCompare(String(b.cnf.name))).forEach((g,i)=>{
+      const s2 = varSubtotals_(g.recs), bg = i%2?'#f7f9fb':'#ffffff';
+      h += `<tr>${cell(E(g.cnf.name)+' &middot; '+E(g.cnf.code), bg,'#1f2933','left',true)}${cell(kgf(s2.gross),'#dfe4ea','#14212e','right',true)}`
+        + VAR_ORDER.map(k=>{ const v = s2.t[k]; return v.n ? cell(`${kgf(v.kg)} <span style="font-size:10px;">(${v.n})</span>`, VAR_KINDS[k].bg, VAR_KINDS[k].fg, 'right', true) : cell('&ndash;', bg, '#9aa5b1', 'right'); }).join('')
+        + cell((s2.net>0?'+':'')+kgf(s2.net), bg, s2.net<0?'#922b21':'#1f2933', 'right', true) + `</tr>`;
+    });
+    h += `</table>`;
+  }
+  return h;
+}
+function varianceCnfHtml_(recs, E, F){
+  if(!recs.length) return '';
+  const kgf = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:1});
+  const TD = `border:1px solid #d5d9de;padding:3px 6px;font-size:12px;color:#1f2933;${F}`;
+  const th = (x,al)=>`<td bgcolor="#5d6d7e" style="background:#5d6d7e;color:#ffffff;padding:4px 6px;border:1px solid #5d6d7e;font-size:11px;font-weight:bold;text-align:${al||'left'};${F}">${x}</td>`;
+  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:4px 0 0 0;"><tr><td colspan="7" bgcolor="#34495e" style="background:#34495e;color:#ffffff;padding:5px 8px;font-size:12px;font-weight:bold;${F}">Variance vs SAP</td></tr><tr>${th('Product Code')}${th('Product Name')}${th('SAP kg','right')}${th('Entered kg','right')}${th('Variance kg','right')}${th('Type')}${th('Reason')}</tr>`;
+  VAR_ORDER.forEach(k=>{
+    const list = recs.filter(o=>o.kind===k); if(!list.length) return; const K = VAR_KINDS[k];
+    list.sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).forEach(o=>{
+      h += `<tr bgcolor="${K.bg}"><td bgcolor="${K.bg}" style="${TD}background:${K.bg};">${E(o.code)}</td><td bgcolor="${K.bg}" style="${TD}background:${K.bg};">${E(o.name)}</td>`
+        + `<td bgcolor="${K.bg}" style="${TD}background:${K.bg};text-align:right;">${kgf(o.sap)}</td><td bgcolor="${K.bg}" style="${TD}background:${K.bg};text-align:right;">${kgf(o.entered)}</td>`
+        + `<td bgcolor="${K.bg}" style="${TD}background:${K.bg};color:${K.fg};text-align:right;font-weight:bold;">${o.diff>0?'+':''}${kgf(o.diff)}</td>`
+        + `<td bgcolor="${K.bg}" style="${TD}background:${K.bg};color:${K.fg};font-weight:bold;">${K.label}</td>`
+        + `<td bgcolor="${K.bg}" style="${TD}background:${K.bg};${o.noReason?'color:#c0392b;font-weight:bold;':''}">${o.noReason?'No reason given':E(o.reason)}</td></tr>`;
+    });
+    const tot = list.reduce((t,o)=>t+Math.abs(o.diff),0);
+    h += `<tr><td colspan="4" bgcolor="${K.head}" style="background:${K.head};color:#ffffff;padding:4px 8px;font-size:12px;font-weight:bold;border:1px solid ${K.head};${F}">${K.label} &mdash; subtotal (${list.length} product${list.length===1?'':'s'})</td><td bgcolor="${K.head}" style="background:${K.head};color:#ffffff;padding:4px 8px;font-size:12px;font-weight:bold;text-align:right;border:1px solid ${K.head};${F}">${kgf(tot)}</td><td colspan="2" bgcolor="${K.head}" style="background:${K.head};border:1px solid ${K.head};">&nbsp;</td></tr>`;
+  });
+  return h + `</table>`;
+}
+
 function billingSheets_(){
   const reg = state.salesReg; if(!reg || !reg.apply) return [];
   const a = srAnalysis_(); if(!a) return [];
@@ -8109,6 +8441,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + corrNotesHtml_(rows, F)
     + salesNoteHtml_(F)
     + cardsHtml_()
+    + varianceEmailHtml_(varianceRecords_(rows), E, F, groups.length>1)
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:2px 0 10px 0;"><tr>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1f3a5f;padding:5px 9px;font-size:11px;${F}"><b>Left %</b> (shelf life left) = (Shelf life &minus; Days since MFD) &divide; Shelf life &times; 100</td>`
     + `<td width="8"></td>`
@@ -8116,6 +8449,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + `<td width="8"></td>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1e8449;padding:5px 9px;font-size:11px;${F}"><b>Order To Be Taken</b> = Product total KG (all batches, even if not listed) &minus; Approved &minus; Pending</td>`
     + `</tr></table>`;
+  const varAll_ = varianceRecords_(rows);
   if(mode==='summary'){
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
       + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Ageing ▲','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}</tr>`;
@@ -8192,7 +8526,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
         }).join('') + '</tr>';
       });
     }
-    h += `</table><div style="height:14px;line-height:14px;font-size:8px;">&nbsp;</div>`;
+    h += `</table>` + varianceCnfHtml_(varAll_.filter(o=>o.cnf.code===g.cnf.code), E, F) + `<div style="height:14px;line-height:14px;font-size:8px;">&nbsp;</div>`;
   });
   if(!shownGroups.length) h += `<div style="padding:8px;font-size:12px;color:#52606d;">No lines match the selected Ageing Statuses.</div>`;
   return h + `</div>`;
@@ -8695,7 +9029,7 @@ async function runExport(){
       title: 'CNF Stock Export',
       subtitle: `Filtered view — ${rows.length} line${rows.length!==1?'s':''}${state.pendingOrdersOverride?' · orders from '+state.pendingOrdersOverride.fileName:''}`,
       headers, rows: dataRows,
-      summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_()
+      summaryRows, statusColIndex, cellStyleFn, extraSheets: billingSheets_().concat(varianceSheets_(rows))
     });
     await downloadRealXlsx(`cnf-stock-export-${todayISO()}`, wb);
     prog.style.display='none';
@@ -8835,7 +9169,7 @@ function bindGlobal(){
   const btnScChangeCnf = document.getElementById('btnScChangeCnf');
   if(btnScChangeCnf) btnScChangeCnf.onclick = ()=>{
     if(Object.keys(state.draftItems||{}).length && !confirm('You have entries in progress for this CNF. They are kept on this device and will be here when you pick this CNF again. Change CNF now?')) return;
-    state.role = 'sc'; state.cnfUser = null; state.auditor = null; state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; state.cnfScreen = 'dashboard';
+    state.role = 'sc'; state.cnfUser = null; state.auditor = null; state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; state.varianceSel = {}; state.cnfScreen = 'dashboard';
     render(); loadMyAudits_().then(()=>render());
   };
 
@@ -8947,7 +9281,7 @@ function bindGlobal(){
   // future date to submit for. If the tab is left open across midnight,
   // the staleness check on Submit (below) forces a fresh SAP re-upload
   // for the new today instead.
-  const clearForNewDate = ()=>{ state.sapUpload=null; state.draftItems={}; state.varianceReasons={}; state.sapSearch=''; state.submitCat=null; state.sapMissingOnlyFilter=false; };
+  const clearForNewDate = ()=>{ state.sapUpload=null; state.draftItems={}; state.varianceReasons={}; state.varianceSel={}; state.sapSearch=''; state.submitCat=null; state.sapMissingOnlyFilter=false; };
 
   // SAP Current Stock upload gate
   const btnChooseSapFile = document.getElementById('btnChooseSapFile');
@@ -8975,8 +9309,8 @@ function bindGlobal(){
   };
   const btnReplaceSap = document.getElementById('btnReplaceSap');
   if(btnReplaceSap) btnReplaceSap.onclick = ()=>{
-    state.sapUpload = null; state.draftItems = {}; state.varianceReasons = {};
-    saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload:null, varianceReasons:{}});
+    state.sapUpload = null; state.draftItems = {}; state.varianceReasons = {}; state.varianceSel = {};
+    saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload:null, varianceReasons:{}, varianceSel:{}});
     render();
   };
 
@@ -8993,7 +9327,7 @@ function bindGlobal(){
 
   const btnSaveDraft = document.getElementById('btnSaveDraft');
   if(btnSaveDraft) btnSaveDraft.onclick = async ()=>{
-    await saveDraft(state.cnfUser.code, {date: state.submitDate, items: state.draftItems, sapUpload: state.sapUpload, varianceReasons: state.varianceReasons});
+    await saveDraft(state.cnfUser.code, {date: state.submitDate, items: state.draftItems, sapUpload: state.sapUpload, varianceReasons: state.varianceReasons, varianceSel: state.varianceSel});
     showToast('Draft saved');
   };
   const btnSubmitPartial = document.getElementById('btnSubmitPartial');
@@ -9021,27 +9355,25 @@ function bindGlobal(){
     const violations = findOpenBagViolations();
     if(violations.length){
       const names = violations.slice(0,3).map(v=>v.name).join(', ');
-      showToast(`⚠️ Bag opened or PC not whole for ${names} — submit in KG instead. Tap to go there.`, ()=>goToProductCard(violations[0].code, violations[0].idx, 'qty'));
+      showToast(`⚠️ Bag opened or PC not whole for ${names} — submit in KG instead.`); goToProductCard(violations[0].code, violations[0].idx, 'qty');
       return;
     }
     const futureMfd = findFutureMfdBatches();
     if(futureMfd.length){
-      showToast(`⚠️ ${futureMfd[0].name}: MFD is in the future — fix it to today or earlier. Tap to go there.`, ()=>goToProductCard(futureMfd[0].code, futureMfd[0].idx, 'mfd'));
+      showToast(`⚠️ ${futureMfd[0].name}: MFD is in the future — fix it to today or earlier.`); goToProductCard(futureMfd[0].code, futureMfd[0].idx, 'mfd');
       return;
     }
     const missingMfd = findMissingMfdBatches();
     if(missingMfd.length){
       const names = missingMfd.slice(0,3).map(v=>v.name).join(', ');
-      showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing. Tap to go there.`, ()=>goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd'));
+      showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing.`); goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd');
       return;
     }
     const filledCodes = new Set(Object.keys(state.draftItems).filter(code => (state.draftItems[code]||[]).some(b=>b.qty!==undefined && b.qty!=='')));
     const unresolved = state.sapUpload ? state.sapUpload.rows.filter(r=>filledCodes.has(r.code) && hasUnresolvedVariance(r.code)) : [];
     if(unresolved.length){
-      showToast(`${unresolved.length} item(s) already entered still need a difference reason — tap to fill them in`, ()=>{
-        state.varianceReasonModal = true;
-        render();
-      });
+      showToast(`${unresolved.length} item(s) already entered still need a difference reason — fill the highlighted card first`);
+      jumpToReason_(unresolved[0].code);
       return;
     }
     const items = buildSubmissionItems();
@@ -9109,18 +9441,18 @@ function bindGlobal(){
     if(violations.length){
       const names = violations.slice(0,3).map(v=>v.name).join(', ');
       const kind = violations.some(v=>v.uom==='BAG') && violations.some(v=>v.uom==='PC') ? 'Bag opened / PC not whole' : violations[0].uom==='BAG' ? 'Bag opened' : 'PC must be a whole number';
-      showToast(`⚠️ ${kind} for ${names}${violations.length>3?` and ${violations.length-3} more`:''} — submit stock in KG instead. Tap to go there.`, ()=>goToProductCard(violations[0].code, violations[0].idx, 'qty'));
+      showToast(`⚠️ ${kind} for ${names}${violations.length>3?` and ${violations.length-3} more`:''} — submit stock in KG instead.`); goToProductCard(violations[0].code, violations[0].idx, 'qty');
       return;
     }
     const futureMfd = findFutureMfdBatches();
     if(futureMfd.length){
-      showToast(`⚠️ ${futureMfd[0].name}: MFD is in the future — fix it to today or earlier. Tap to go there.`, ()=>goToProductCard(futureMfd[0].code, futureMfd[0].idx, 'mfd'));
+      showToast(`⚠️ ${futureMfd[0].name}: MFD is in the future — fix it to today or earlier.`); goToProductCard(futureMfd[0].code, futureMfd[0].idx, 'mfd');
       return;
     }
     const missingMfd = findMissingMfdBatches();
     if(missingMfd.length){
       const names = missingMfd.slice(0,3).map(v=>v.name).join(', ');
-      showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing. Tap to go there.`, ()=>goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd'));
+      showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing.`); goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd');
       return;
     }
     const stillMissing = missingRequiredCodes();
@@ -9139,7 +9471,7 @@ function bindGlobal(){
       const openBag = findOpenBagViolations();
       if(openBag.length){ state.cnfModal=null; render(); showToast('⚠️ Bag opened or PC not whole for one or more items — submit stock in KG instead. Tap to go there.', ()=>goToProductCard(openBag[0].code, openBag[0].idx, 'qty')); return; }
       const futureMfdC = findFutureMfdBatches();
-      if(futureMfdC.length){ state.cnfModal=null; render(); showToast(`⚠️ ${futureMfdC[0].name}: MFD is in the future — fix it to today or earlier. Tap to go there.`, ()=>goToProductCard(futureMfdC[0].code, futureMfdC[0].idx, 'mfd')); return; }
+      if(futureMfdC.length){ state.cnfModal=null; render(); showToast(`⚠️ ${futureMfdC[0].name}: MFD is in the future — fix it to today or earlier.`); goToProductCard(futureMfdC[0].code, futureMfdC[0].idx, 'mfd'); return; }
       // Defensive re-check, fresh, at the actual moment of submission — the
       // Final Submit button click already caught a stale date before this
       // modal ever opened, but if enough time passed with the modal open
@@ -9157,24 +9489,22 @@ function bindGlobal(){
       }
       const unresolved = state.sapUpload ? state.sapUpload.rows.filter(r=>hasUnresolvedVariance(r.code)) : [];
       if(unresolved.length){
-        showToast(`${unresolved.length} item(s) still need a difference reason — tap to fill them in`, ()=>{
-          state.cnfModal = null;
-          state.varianceReasonModal = true;
-          render();
-        });
+        state.cnfModal = null;
+        showToast(`${unresolved.length} item(s) still need a difference reason — fill the highlighted card first`);
+        jumpToReason_(unresolved[0].code);
         return;
       }
       const missingMfd = findMissingMfdBatches();
       if(missingMfd.length){
         const names = missingMfd.slice(0,3).map(v=>v.name).join(', ');
         state.cnfModal = null; render();
-        showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing. Tap to go there.`, ()=>goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd'));
+        showToast(`${names}${missingMfd.length>3?` and ${missingMfd.length-3} more`:''} — quantity entered but MFD is missing.`); goToProductCard(missingMfd[0].code, missingMfd[0].idx, 'mfd');
         return;
       }
       const missing = missingRequiredCodes();
       if(missing.length){
         state.cnfModal = null; render();
-        showToast(`${missing.length} item(s) with SAP stock still need entry. Tap to go to the first one.`, ()=>goToProductCard(missing[0], 0, 'qty'));
+        showToast(`${missing.length} item(s) with SAP stock still need entry — jumping to the first one.`); goToProductCard(missing[0], 0, 'qty');
         return;
       }
       const items = buildSubmissionItems();
@@ -9196,8 +9526,8 @@ function bindGlobal(){
       // at once) never makes the app feel stuck. BUT a failed sync is never
       // allowed to fail silently — see the .then() below.
       state.submissions.unshift(sub);
-      state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {};
-      saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload:null, varianceReasons:{}});
+      state.draftItems = {}; state.sapUpload = null; state.varianceReasons = {}; state.varianceSel = {};
+      saveDraft(state.cnfUser.code, {date: state.submitDate, items:{}, sapUpload:null, varianceReasons:{}, varianceSel:{}});
       state.cnfModal = null; state.cnfScreen='dashboard';
       render();
       // Detailed report, every time — every submission, successful or not,
@@ -10330,7 +10660,7 @@ function bindGlobal(){
       const wb = await buildXlsxWorkbook({
         title: 'CNF Stock Export — Approved/Pending Orders Filled',
         subtitle: `Filtered view — ${rows.length} line(s) · orders from ${state.pendingOrdersOverride.fileName}`,
-        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, mergeSpans, extraSheets: billingSheets_(),
+        headers, rows: dataRows, summaryRows, statusColIndex, cellStyleFn, mergeSpans, extraSheets: billingSheets_().concat(varianceSheets_(rows)),
       });
       await downloadRealXlsx(`cnf-stock-export-orders-filled-${todayISO()}`, wb);
       showToast(`✓ Report downloaded — ${matched} row(s) filled from the file${unmatched?`, ${unmatched} not listed in it (shown as 0)`:''}`);
@@ -10372,7 +10702,7 @@ function bindGlobal(){
     exportGenericCsv('current-stock.csv', ['CNF Code','CNF Name','Product Code','Product Name','Category','Entered Qty','UOM','KG','BAG Equiv','PC Equiv','SAP Qty (kg)','Difference Reason','MFD','Age (d)','Status','Recommended Action','Safety','Shortfall (kg)','Approved Order','Pending Order'],
       rows.map(r=>{
         const shortfall = r.safetyStatus==='low' ? (safetyNormFor(r.item,r.product)-r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '';
-        return [r.cnf.code,r.cnf.name,r.product.code,r.product.name,r.product.category,r.item.qty,r.item.uom,r.item.kgQty.toFixed(1),r.product.bagToKg?bagEquivDisplay(r.item.kgQty,r.product):'',r.product.pcToKg?pcEquivDisplay(r.item.kgQty,r.product):'',r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(1):'',r.item.varianceReason||'',fmtD(r.item.mfd),r.ageStatus.age??'',ageingStatusCell(r.ageStatus),recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'),safetyStatusLabel(r.safetyStatus),shortfall,r.item.approvedOrder??'',r.item.pendingOrder??''];
+        return [r.cnf.code,r.cnf.name,r.product.code,r.product.name,r.product.category,r.item.qty,r.item.uom,r.item.kgQty.toFixed(1),r.product.bagToKg?bagEquivDisplay(r.item.kgQty,r.product):'',r.product.pcToKg?pcEquivDisplay(r.item.kgQty,r.product):'',r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(1):'',tidyReason_(r.item.varianceReason),fmtD(r.item.mfd),r.ageStatus.age??'',ageingStatusCell(r.ageStatus),recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'),safetyStatusLabel(r.safetyStatus),shortfall,r.item.approvedOrder??'',r.item.pendingOrder??''];
       }));
   };
   const btnExportFifo = document.getElementById('btnExportFifo');
@@ -10521,7 +10851,7 @@ function autoSaveDraft(){
   if(!state.cnfUser) return;
   if(__autoSaveDraftTimer) clearTimeout(__autoSaveDraftTimer);
   __autoSaveDraftTimer = setTimeout(()=>{
-    saveDraft(state.cnfUser.code, {date: state.submitDate, items: state.draftItems, sapUpload: state.sapUpload, varianceReasons: state.varianceReasons});
+    saveDraft(state.cnfUser.code, {date: state.submitDate, items: state.draftItems, sapUpload: state.sapUpload, varianceReasons: state.varianceReasons, varianceSel: state.varianceSel});
   }, 800);
 }
 
@@ -10543,7 +10873,159 @@ function goToNextCategory(targetCat){
   setTimeout(()=>{ state.categoryJustAdvanced = null; render(); }, 900);
 }
 
+
+// ===== Blocking "reason" pop-up =====
+// As soon as a CNF leaves a quantity box and the product's entered stock
+// differs from SAP with no reason yet, this pop-up appears. It cannot be
+// dismissed: the CNF either picks a reason or goes back to fix the quantity
+// (or adds another MFD batch), so nobody can move on to the next entry —
+// and Partial / Final Submit jump back to the same card if one is still open.
+function openReasonPopup_(code){
+  if(document.getElementById('varPopup')) return;
+  const row = state.sapUpload && state.sapUpload.rows.find(r=>r.code===code);
+  const p = state.masters.products.find(pp=>pp.code===code);
+  if(!row || !p || !hasUnresolvedVariance(code)) return;
+  if((varSel_(code)||{}).opt==='wrong_pending') return;
+  const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const bg = document.createElement('div');
+  bg.id = 'varPopup'; bg.className = 'modal-bg center'; bg.style.zIndex = 9999;
+  document.body.appendChild(bg);
+  const draw = ()=>{
+    const entered = enteredKgFor(code), diff = roundedDiffKg(entered, row.currentStockKg);
+    const dir = varDirOf_(diff), sel = varSel_(code)||{};
+    let list = (VAR_OPTS[dir]||[]).slice();
+    if(sel.subFor && dir==='excess') list.unshift(['wrong_received',`Received instead of ${varProdName_(sel.subFor)}`]);
+    const cur = sel.opt && list.some(o=>o[0]===sel.opt) ? sel.opt : '';
+    const txt = reasonText_(code);
+    bg.innerHTML = `<div class="modal" style="max-width:460px;">
+      <h3 style="margin-top:0;">⚠ Difference vs SAP — reason needed</h3>
+      <div style="font-weight:700;font-size:14px;">${esc(p.name)}</div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);margin:4px 0 10px;">${esc(p.code)} · SAP ${fmtKg(row.currentStockKg)} kg · Entered ${fmtKg(entered)} kg</div>
+      <div style="padding:10px 12px;border-radius:9px;background:${dir==='short'?'#fadbd8':'#fdebd0'};color:${dir==='short'?'#922b21':'#9c640c'};font-weight:700;font-size:15px;margin-bottom:12px;">Difference: ${fmtKg(Math.abs(diff))} kg ${dir==='short'?'SHORT':'EXCESS'}</div>
+      <label style="display:block;font-size:11px;font-family:var(--mono);text-transform:uppercase;margin-bottom:5px;">Select reason (required)</label>
+      <select id="vpSel" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--red);font-size:14px;"><option value="">Select reason…</option>${list.map(o=>`<option value="${o[0]}" ${cur===o[0]?'selected':''}>${esc(o[1])}</option>`).join('')}</select>
+      ${cur==='other' ? `<input type="text" id="vpOther" placeholder="Type the reason (in English)" value="${esc(sel.other||'')}" style="width:100%;margin-top:8px;padding:10px;border-radius:8px;border:1px solid var(--line);box-sizing:border-box;">` : ''}
+      <div id="vpPrev" style="margin-top:8px;font-size:12px;color:var(--ink-soft);min-height:16px;">${txt?`Will be saved as: <b style="font-family:var(--mono);">${esc(txt)}</b>`:''}</div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="vpSave" style="flex:1;" ${txt?'':'disabled'}>Save Reason</button>
+        <button class="btn btn-ghost" id="vpEdit">Edit Quantity</button>
+        <button class="btn btn-ghost" id="vpAdd">+ Add Batch</button>
+      </div>
+      <div style="font-size:11px;color:var(--ink-soft);margin-top:8px;">Choose a reason, or correct the quantity so it matches SAP. You can't move to the next entry until this is done.</div>
+    </div>`;
+    const selEl = bg.querySelector('#vpSel');
+    selEl.onchange = ()=>{ state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {opt:selEl.value}); if(!selEl.value) delete state.varianceSel[code].opt; autoSaveDraft(); draw(); const o = bg.querySelector('#vpOther'); if(o) o.focus(); };
+    const oth = bg.querySelector('#vpOther');
+    if(oth) oth.oninput = ()=>{ state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {other:oth.value}); autoSaveDraft();
+      const t = reasonText_(code); bg.querySelector('#vpPrev').innerHTML = t ? `Will be saved as: <b style="font-family:var(--mono);">${esc(t)}</b>` : ''; bg.querySelector('#vpSave').disabled = !t; };
+    bg.querySelector('#vpSave').onclick = ()=>{ if(!reasonText_(code)) return; bg.remove(); updateRowMeta(code); autoSaveDraft(); showToast('✓ Reason saved'); };
+    bg.querySelector('#vpEdit').onclick = ()=>{ bg.remove(); const q = Array.from(document.querySelectorAll(`[data-qtycode="${code}"]`)).pop(); if(q){ q.focus(); q.select(); } };
+    bg.querySelector('#vpAdd').onclick = ()=>{ bg.remove(); const b = document.querySelector(`[data-addbatch="${code}"]`); if(b) b.click(); };
+  };
+  draw();
+  setTimeout(()=>{ const s = bg.querySelector('#vpSel'); if(s) s.focus(); }, 30);
+}
+let lastAddBatchTap_ = 0;
+document.addEventListener('pointerdown', e=>{ if(e.target && e.target.closest && e.target.closest('[data-addbatch],[data-copymfd]')) lastAddBatchTap_ = Date.now(); }, true);
+document.addEventListener('focusout', e=>{
+  const t = e.target;
+  if(!t || !t.matches || !t.matches('[data-qtycode]')) return;
+  const code = t.dataset.qtycode;
+  setTimeout(()=>{
+    if(document.getElementById('varPopup')) return;
+    if(Date.now() - lastAddBatchTap_ < 700) return;          // tapping "+ Add another MFD batch"
+    const row = t.closest('[data-prow]') || document.querySelector(`[data-prow="${code}"]`);
+    const ae = document.activeElement;
+    if(row && ae && row.contains(ae)) return;                 // still working inside the same product card
+    if(hasUnresolvedVariance(code)) openReasonPopup_(code);
+  }, 60);
+});
+
+let varEventsBound_ = false;
+function bindVarEventsOnce_(){
+  if(varEventsBound_) return; varEventsBound_ = true;
+  const after = (code)=>{
+    autoSaveDraft();
+    if(document.getElementById('varianceReasonModalBg')) { render(); return; }
+    updateRowMeta(code);
+  };
+  document.addEventListener('change', e=>{
+    const t = e.target;
+    if(t && t.matches && t.matches('[data-reasonopt]')){
+      const code = t.dataset.reasonopt;
+      state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {opt:t.value});
+      if(!t.value) delete state.varianceSel[code].opt;
+      after(code);
+      const o = document.querySelector(`[data-reasonother="${code}"]`); if(o) o.focus();
+    } else if(t && t.matches && t.matches('[data-wrongsearch]')){
+      const code = t.dataset.wrongsearch, v = String(t.value||'').trim().toLowerCase();
+      const hit = state.masters.products.find(pp=>pp.code!==code && (`${pp.name} (${pp.code})`.toLowerCase()===v || pp.code.toLowerCase()===v || pp.name.toLowerCase()===v));
+      if(!hit){ showToast('Pick the product from the list that appears while typing.'); return; }
+      applyWrongProduct_(code, hit.code);
+    }
+  });
+  document.addEventListener('input', e=>{
+    const t = e.target;
+    if(t && t.matches && t.matches('[data-reasonother]')){
+      const code = t.dataset.reasonother;
+      state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {other:t.value});
+      autoSaveDraft();
+      const blk = t.closest('[data-varblock]'); const pv = blk && blk.querySelector('.var-preview');
+      const txt = reasonText_(code);
+      if(pv){ pv.innerHTML = txt ? 'Will be saved as: <b>'+txt.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</b>' : ''; }
+      else if(txt && blk){ const d=document.createElement('div'); d.className='var-preview'; d.innerHTML='Will be saved as: <b>'+txt.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</b>'; blk.appendChild(d); }
+      const row = t.closest('[data-prow]'); if(row) row.classList.toggle('needs-reason', !txt);
+    }
+  });
+  document.addEventListener('click', e=>{
+    const b = e.target && e.target.closest ? e.target.closest('[data-notrecv],[data-wrongbtn],[data-varundo]') : null;
+    if(!b) return;
+    if(b.dataset.notrecv){
+      const code = b.dataset.notrecv;
+      delete state.draftItems[code];
+      state.varianceSel[code] = {opt:'not_received'};
+      autoSaveDraft(); rerenderOneRow(code);
+      showToast('Marked as Not Received By CNF — SAP quantity will be recorded as short. No MFD needed.');
+    } else if(b.dataset.wrongbtn){
+      const code = b.dataset.wrongbtn;
+      delete state.draftItems[code];
+      state.varianceSel[code] = {opt:'wrong_pending'};
+      autoSaveDraft(); rerenderOneRow(code);
+    } else if(b.dataset.varundo){
+      undoSpecialVar_(b.dataset.varundo);
+    }
+  });
+}
+function applyWrongProduct_(code, wcode){
+  const wp = state.masters.products.find(pp=>pp.code===wcode);
+  if(!wp || !state.sapUpload) return;
+  state.varianceSel[code] = {opt:'wrong_product', wrongCode:wcode};
+  let row = state.sapUpload.rows.find(r=>r.code===wcode);
+  if(!row){
+    row = {code:wcode, name:wp.name, currentStockKg:0, approvedOrder:0, pendingOrder:0, safetyStockKg:null, extra:true};
+    state.sapUpload.rows.push(row);
+  }
+  const cur = state.varianceSel[wcode] || {};
+  state.varianceSel[wcode] = Object.assign({}, cur, {subFor:code}, cur.opt ? {} : {opt:'wrong_received'});
+  state.submitCat = wp.category;
+  state.sapSearch = '';
+  autoSaveDraft();
+  render();
+  showToast(`${wp.name} added under ${wp.category} — enter its MFD and quantity there.`);
+}
+function undoSpecialVar_(code){
+  const sel = state.varianceSel[code]||{};
+  if(sel.opt==='wrong_product' && sel.wrongCode){
+    const wc = sel.wrongCode, ws = state.varianceSel[wc];
+    if(ws){ delete ws.subFor; if(ws.opt==='wrong_received') delete state.varianceSel[wc]; }
+    const row = state.sapUpload && state.sapUpload.rows.find(r=>r.code===wc);
+    if(row && row.extra && !(state.draftItems[wc]||[]).length) state.sapUpload.rows = state.sapUpload.rows.filter(r=>r!==row);
+  }
+  delete state.varianceSel[code];
+  autoSaveDraft(); render();
+}
 function bindRowInputs(){
+  bindVarEventsOnce_();
   document.querySelectorAll('[data-qtycode]').forEach(inp=>inp.oninput=()=>{
     const code = inp.dataset.qtycode, idx = Number(inp.dataset.batch);
     const b = ensureBatch(code, idx);
@@ -10789,7 +11271,7 @@ function updateRowMeta(code){
   const totalKg = filledBatches.reduce((s,b)=>s+convertToKg(p,b.qty,b.uom||p.defaultUOM),0);
   const diff = filled ? roundedDiffKg(totalKg, sapRow.currentStockKg) : null;
   const needsReason = filled && diff!==null && !withinTolerance(diff);
-  const reasonFilled = state.varianceReasons[code] && state.varianceReasons[code].trim();
+  const reasonFilled = reasonText_(code);
 
   row.classList.toggle('filled', !!filled);
   row.classList.toggle('needs-reason', needsReason && !reasonFilled);
@@ -10815,24 +11297,18 @@ function updateRowMeta(code){
     setHtml_(meta2, `Approved Order <b>${(sapRow.approvedOrder||0).toLocaleString('en-IN',{maximumFractionDigits:1})}</b> · Pending Order <b>${(sapRow.pendingOrder||0).toLocaleString('en-IN',{maximumFractionDigits:1})}</b> · ${hasSafetyNorm ? `Safety Norm <b>${safetyNorm}kg</b>` : `<span class="badge unknown">No Safety Norm Set</span>`}${belowSafety?` · <span class="badge low">Below Safety — short ${fmtKg(safetyNorm-totalKg)}kg</span>`:''}${pcPerBag(p) ? ` · 1 BAG = ${p.bagToKg}kg = ${pcPerBag(p)} PC` : ''}`);
   }
 
-  let reasonRow = row.querySelector('.reason-row');
-  if(filled && !reasonRow){
-    const div = document.createElement('div');
-    div.className = needsReason ? 'reason-row' : 'reason-row reason-row-optional';
-    setHtml_(div, `<label>${needsReason?'Reason for difference (required)':'Note (optional)'}</label><input type="text" data-reasoncode="${code}" placeholder="${needsReason?'e.g. Damage, unrecorded dispatch, counting error…':'Matches SAP — add a note if you want to record anything'}" value="${escapeHtml(state.varianceReasons[code]||'')}">`);
-    row.appendChild(div);
-    div.querySelector('input').oninput = (e)=>{ state.varianceReasons[code] = e.target.value; autoSaveDraft(); };
-  } else if(filled && reasonRow){
-    // matched/mismatched can flip live as someone edits quantity — keep the
-    // label and required/optional styling in sync without losing whatever
-    // they've already typed into the note.
-    reasonRow.className = needsReason ? 'reason-row' : 'reason-row reason-row-optional';
-    const label = reasonRow.querySelector('label');
-    const input = reasonRow.querySelector('input');
-    if(label) label.textContent = needsReason ? 'Reason for difference (required)' : 'Note (optional)';
-    if(input) input.placeholder = needsReason ? 'e.g. Damage, unrecorded dispatch, counting error…' : 'Matches SAP — add a note if you want to record anything';
-  } else if(!filled && reasonRow){
-    reasonRow.remove();
+  // Re-draw only the difference/reason block (the card itself is left alone,
+  // so nothing the CNF is typing in the quantity box is disturbed).
+  const oldBlock = row.querySelector('[data-varblock]');
+  const focusedInBlock = oldBlock && oldBlock.contains(document.activeElement);
+  if(!focusedInBlock){
+    const html = varBlockHtml_(code, {sapRow, filled, diff, needsReason});
+    const tmp = document.createElement('div'); setHtml_(tmp, html);
+    const nb = tmp.firstElementChild;
+    if(oldBlock && nb) oldBlock.replaceWith(nb); else if(oldBlock && !nb) oldBlock.remove(); else if(!oldBlock && nb) row.appendChild(nb);
+  } else if(oldBlock){
+    const pv = oldBlock.querySelector('.var-preview'); const t = reasonText_(code);
+    if(pv && t) pv.innerHTML = 'Will be saved as: <b>'+t.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</b>';
   }
   updateProgress();
 }
@@ -10853,7 +11329,7 @@ function renderRowsOnly(){
     const activeGroup = catGroups.find(g=>g.cat===state.submitCat);
     baseRows = activeGroup ? activeGroup.rows : [];
   }
-  let rows = state.sapMissingOnlyFilter ? baseRows : baseRows.filter(r => state.sapShowZero || r.currentStockKg > 0);
+  let rows = state.sapMissingOnlyFilter ? baseRows : baseRows.filter(r => state.sapShowZero || r.currentStockKg > 0 || r.extra);
   if(state.sapSearch) rows = rows.filter(r => r.name.toLowerCase().includes(state.sapSearch.toLowerCase()) || r.code.toLowerCase().includes(state.sapSearch.toLowerCase()));
   setHtml_(wrap, rows.map(r=>SapProductRow(r)).join('') || '<div class="empty"><div class="big">No items</div>Try another search term, or enable "Show all".</div>');
   bindRowInputs();
