@@ -1127,7 +1127,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-23.149';
+const APP_VERSION = '2026-12-23.152';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -3752,7 +3752,7 @@ function withinTolerance(diff){ return Math.abs(diff) <= VARIANCE_TOLERANCE_KG; 
 //   - Wrong product       (another product came instead)  -> source product short,
 //                            the product that actually came is entered with its own MFD
 const VAR_OPTS = {
-  short:  [['stock_missing','Stock Missing'],['short_delivery','Delivery Short'],['delivery_mismatch','Delivery Mismatch'],['damage','Damaged Stock'],['wrong_product','Different Product'],['other','Others']],
+  short:  [['stock_missing','Stock Not Found'],['short_delivery','Delivery Short'],['damage','Damaged Stock'],['wrong_product','Different Product'],['other','Others']],
   excess: [['extra_delivery','Delivery Excess'],['delivery_mismatch','Delivery Mismatch'],['other','Others']]
 };
 function varSel_(code){ return (state.varianceSel && state.varianceSel[code]) || null; }
@@ -5474,7 +5474,7 @@ async function buildXlsxWorkbook({title, subtitle, headers, rows, summaryRows, s
 
   if(summaryRows && summaryRows.length){
     const wsSummary = wb.addWorksheet('Summary');
-    wsSummary.columns = [{width:34},{width:34}];
+    wsSummary.columns = [{width:58},{width:30}];
     let r = writeMeta(wsSummary, 2);
     summaryRows.forEach(([label,value,vst])=>{
       const isHeading = value==='' && label!=='' && label===label.toUpperCase();
@@ -6214,11 +6214,15 @@ function MisOverview(){
   const varCards_ = varSb_ ? (()=>{
     const f = n=>Number(n).toLocaleString('en-IN',{maximumFractionDigits:1});
     const card = (title, kg, n, K, hint)=>`<div class="kpi-card-v2" style="--kpi-accent:${K.head};--kpi-accent-bg:${K.bg};cursor:default;"><div class="kpi-label">${title}</div><div class="kpi-value" style="color:${K.valc||K.head};">${f(kg)}<span style="font-size:13px;font-weight:500;"> kg</span></div><div class="kpi-hint">${n} product${n===1?'':'s'} · ${hint}</div></div>`;
-    return `<div class="panel-card" style="padding-bottom:6px;"><h4 style="margin:0 0 10px;"><span>Variance vs SAP — entered stock compared with SAP stock</span>${varSb_.noReason?`<span style="color:var(--red);font-size:11px;font-weight:600;"> · ${varSb_.noReason} without a reason</span>`:''}</h4>
+    return `<div class="panel-card" style="padding-bottom:6px;"><h4 style="margin:0 0 10px;"><span>SAP Stock vs Physical Stock Mismatch</span>${varSb_.noReason?`<span style="color:var(--red);font-size:11px;font-weight:600;"> · ${varSb_.noReason} without a reason</span>`:''}</h4>
       <div class="kpi-grid-v2" style="margin-bottom:10px;">`
       + card('Total Mismatch', varSb_.gross, varSb_.n, {head:'#8fa3b8', bg:'#dfe4ea', fg:'#14212e', valc:'#d5dde6'}, 'all differences')
-      + VAR_ORDER.filter(k=>varSb_.t[k].n).map(k=>card(VAR_KINDS[k].label, varSb_.t[k].kg, varSb_.t[k].n, VAR_KINDS[k], {short:'entered less than SAP', excess:'entered more than SAP', damage:'damaged stock', notrecv:'in SAP, not received', wrong:'another product came'}[k])).join('')
-      + `</div></div>`;
+      + VAR_ORDER.filter(k=>varSb_.t[k].n).map(k=>card(VAR_KINDS[k].label, varSb_.t[k].kg, varSb_.t[k].n, VAR_KINDS[k], {short:'physical less than SAP', excess:'physical more than SAP', damage:'damaged stock', notrecv:'in SAP, not received', wrong:'another product came'}[k])).join('')
+      + `</div>`
+      + (()=>{ const rs = varReasonStats_(varianceRecords_(rows)); return rs.length ? `<div style="margin:2px 0 10px;"><div style="font-family:var(--mono);font-size:10px;color:var(--wheat-dim);text-transform:uppercase;margin-bottom:6px;">Reason-wise (as selected by the CNF)</div><div style="display:flex;flex-wrap:wrap;gap:6px;">`
+          + rs.map(g=>{ const K = VAR_KINDS[g.kind]||VAR_KINDS.short, bg = g.noReason?'#fadbd8':K.bg, fg = g.noReason?'#922b21':K.fg; return `<span style="background:${bg};color:${fg};border-radius:7px;padding:5px 10px;font-size:12px;font-weight:600;">${g.label} · ${f(g.kg)} kg <span style="font-weight:400;">· ${g.n} product${g.n===1?'':'s'} · ${g.cnfs} CNF${g.cnfs===1?'':'s'}</span></span>`; }).join('')
+          + `</div></div>` : ''; })()
+      + `</div>`;
   })() : '';
   return `
   <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -8249,6 +8253,30 @@ function varSubtotals_(recs){
   recs.forEach(o=>{ t[o.kind].n++; t[o.kind].kg += Math.abs(o.diff); gross += Math.abs(o.diff); net += o.diff; if(o.noReason) noReason++; });
   return {t, net:Math.round(net*100)/100, gross:Math.round(gross*100)/100, noReason, n:recs.length};
 }
+
+// One clear label per difference, taken from what the CNF picked in the dropdown (older free text is classified by keywords)
+function varReasonLabel_(o){
+  const t = String(o.reason||'').toLowerCase(), dir = o.diff<0 ? 'Short' : 'Excess';
+  if(!t.trim()) return 'No Reason Given — '+dir;
+  if(/different product|wrong product/.test(t)) return 'Different Product';
+  if(/damage/.test(t)) return 'Damaged Stock';
+  if(/stock (missing|not found)|not received/.test(t)) return 'Stock Not Found';
+  if(/delivery short|short delivery/.test(t)) return 'Delivery Short';
+  if(/delivery excess|extra delivery|excess delivery/.test(t)) return 'Delivery Excess';
+  if(/mismatch/.test(t)) return 'Delivery Mismatch — '+dir;
+  if(!/ - /.test(t)) return dir+' — Cause Not Stated';
+  return 'Others — '+dir;
+}
+// Reason-wise totals: [{label, kind, kg, n, cnfs, noReason}] — biggest kg first, "no reason" always shown
+function varReasonStats_(recs){
+  const m = new Map();
+  (recs||[]).forEach(o=>{
+    const label = varReasonLabel_(o); let g = m.get(label);
+    if(!g){ g = {label, kind:o.kind, kg:0, n:0, cnfSet:new Set(), noReason:!String(o.reason||'').trim()}; m.set(label,g); }
+    g.kg += Math.abs(o.diff); g.n++; g.cnfSet.add(o.cnf.code);
+  });
+  return Array.from(m.values()).map(g=>Object.assign(g,{cnfs:g.cnfSet.size})).sort((a,b)=>(b.kg-a.kg));
+}
 function varCellStyle_(header, val){
   if(val==null || val==='') return null;
   let kind = null;
@@ -8334,6 +8362,13 @@ function varianceSummaryRows_(rows){
     [`TOTAL MISMATCH — ${sb.n} product${sb.n===1?'':'s'}`, fm(sb.gross), {bg:'#2c3e50', fg:'#ffffff', bold:true, size:12}]];
   VAR_ORDER.forEach(k=>{ const K = VAR_KINDS[k];
     out.push([`${K.label.toUpperCase()} — ${sb.t[k].n} product${sb.t[k].n===1?'':'s'}`, sb.t[k].n ? fm(sb.t[k].kg) : 0, sb.t[k].n ? {bg:K.bg, fg:K.fg, bold:true, size:11.5} : {bg:'#f4f6f7', fg:'#9aa5b1', size:11}]); });
+  const rs = varReasonStats_(recs);
+  if(rs.length){
+    out.push(['','']); out.push(['REASON-WISE BREAKDOWN (KG)','']);
+    rs.forEach(g=>{ const K = VAR_KINDS[g.kind]||VAR_KINDS.short;
+      out.push([`${g.label}  (${g.n} product${g.n===1?'':'s'} · ${g.cnfs} CNF${g.cnfs===1?'':'s'})`, fm(g.kg), g.noReason ? {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5} : {bg:K.bg, fg:K.fg, bold:true, size:11.5}]); });
+    out.push(['','']);
+  }
   out.push(['Net (Physical − SAP Stock)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
   if(sb.noReason) out.push(['⚠ Differences with NO reason (products)', sb.noReason, {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5}]);
   out.push(['Product-wise list: see sheet "Variance Report"','']);
@@ -8358,6 +8393,16 @@ function varianceEmailHtml_(recs, E, F, withCnfTable){
     + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:0 8px 2px 8px;text-align:center;font-size:11px;font-weight:bold;${F}">${c.n==null?'&nbsp;':c.n+' product'+(c.n===1?'':'s')}</td>`)
     + row(c=>`<td bgcolor="${c.bg}" align="center" style="background:${c.bg};color:${c.fg};${bd}padding:0 8px 6px 8px;text-align:center;font-size:10px;${F}">${c.rule}</td>`)
     + `</table>`;
+  { const rs = varReasonStats_(recs);
+    if(rs.length){
+      const th = (x,al)=>`<td bgcolor="#34495e" align="${al||'left'}" style="background:#34495e;color:#ffffff;padding:4px 8px;border:2px solid #ffffff;font-size:11px;font-weight:bold;text-align:${al||'left'};${F}">${x}</td>`;
+      h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;margin:2px 0 6px 0;"><tr><td colspan="4" bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;padding:5px 9px;border:2px solid #ffffff;font-size:12px;font-weight:bold;${F}">Reason-wise breakdown &mdash; as selected by the CNF</td></tr>`
+        + `<tr>${th('Reason')}${th('Products','right')}${th('CNFs','right')}${th('Mismatch (kg)','right')}</tr>`
+        + rs.map(g=>{ const K = VAR_KINDS[g.kind]||VAR_KINDS.short, bg = g.noReason?'#fadbd8':K.bg, fg = g.noReason?'#922b21':K.fg;
+            const td = (x,al,b)=>`<td bgcolor="${bg}" align="${al}" style="background:${bg};color:${fg};padding:4px 8px;border:2px solid #ffffff;font-size:12px;text-align:${al};${b?'font-weight:bold;':''}${F}">${x}</td>`;
+            return `<tr>${td(E(g.label),'left',true)}${td(g.n,'right')}${td(g.cnfs,'right')}${td(kgf(g.kg),'right',true)}</tr>`; }).join('')
+        + `</table>`;
+    } }
   if(withCnfTable){
     const by = {}; recs.forEach(o=>{ const g = by[o.cnf.code] || (by[o.cnf.code]={cnf:o.cnf, recs:[]}); g.recs.push(o); });
     const ranked = Object.values(by).map(g=>Object.assign(g,{sb:varSubtotals_(g.recs)})).sort((x,y)=>(y.sb.gross-x.sb.gross)||String(x.cnf.name).localeCompare(String(y.cnf.name)));
