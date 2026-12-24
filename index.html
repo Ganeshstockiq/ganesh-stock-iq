@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-24.154';
+const APP_VERSION = '2026-12-24.155';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -1843,7 +1843,9 @@ function buildDetailedReportRows(sub){
     byCat[it.category||'Other'] = (byCat[it.category||'Other']||0) + kg;
     const lbl = it.mfd ? (st.label||'Unknown') : 'No MFD';
     byStatus[lbl] = (byStatus[lbl]||0) + 1;
-    if(!it.mfd) noMfd++;
+    const nf = !it.mfd && kg===0 && String(it.varianceReason||'').trim();   // nothing physical (no MFD by design)
+    if(!it.mfd && !nf) noMfd++;
+    if(nf){ byStatus['No MFD'] = (byStatus['No MFD']||0) - 1; byStatus['Stock Not Found (no stock)'] = (byStatus['Stock Not Found (no stock)']||0) + 1; }
     if(safetyStatusFor(it, p)==='low') belowSafety++;
   });
   const kf = n => Number(n.toFixed(1));
@@ -1861,6 +1863,7 @@ function buildDetailedReportRows(sub){
     ['Below Safety Stock', belowSafety],
     ['Lines without MFD', noMfd],
     ['',''],
+    ...varianceSummaryRows_(varSubRows_(sub), {single:true}),
     ['STOCK BY CATEGORY (kg)',''],
     ...Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,kg])=>[c, kf(kg)]),
     ['',''],
@@ -8382,7 +8385,42 @@ function varianceSheets_(rows){
   sh.rows.pop(); sh.styles.pop();
   return [sh];
 }
-function varianceSummaryRows_(rows){
+// Category-wise kg for every reason the CNF chose (Stock Not Found and Different Product first)
+function varCatBlocks_(recs){
+  const fm = n=>Math.round(n*10)/10, groups = new Map(), pairs = [];
+  recs.forEach(o=>{
+    let label = varReasonLabel_(o);
+    if(/^Stock Not Found/.test(label)) label = 'Stock Not Found';
+    if(label==='Different Product') label = o.diff<0 ? 'Different Product — SAP product short' : 'Different Product — received instead';
+    let g = groups.get(label); if(!g){ g = {label, kind:o.kind, cats:new Map(), kg:0, noReason:!String(o.reason||'').trim()}; groups.set(label,g); }
+    const c = o.category||'Other', e = g.cats.get(c)||{kg:0,n:0}; e.kg += Math.abs(o.diff); e.n++; g.cats.set(c,e); g.kg += Math.abs(o.diff);
+    if(o.diff<0){ const m = /received (.+?) \((\d+)\) instead/i.exec(String(o.reason||'')); if(m) pairs.push([`${o.name}  →  received ${m[1]}`, Math.abs(o.diff)]); }
+  });
+  const rank = l=> /^Stock Not Found/.test(l) ? 0 : /^Different Product — SAP/.test(l) ? 1 : /^Different Product/.test(l) ? 2 : 3;
+  const out = [];
+  Array.from(groups.values()).sort((a,b)=>rank(a.label)-rank(b.label) || b.kg-a.kg).forEach(g=>{
+    const K = VAR_KINDS[g.kind]||VAR_KINDS.short, st = g.noReason ? {bg:'#fadbd8', fg:'#922b21', bold:true, size:11.5} : {bg:K.bg, fg:K.fg, bold:true, size:11.5};
+    out.push([`${g.label.toUpperCase()} — CATEGORY-WISE (KG)`,'']);
+    Array.from(g.cats.entries()).sort((a,b)=>b[1].kg-a[1].kg).forEach(([c,e])=>out.push([`${c}  (${e.n} product${e.n===1?'':'s'})`, fm(e.kg), st]));
+    out.push([`Total — ${g.label}`, fm(g.kg), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
+    out.push(['','']);
+  });
+  if(pairs.length){
+    out.push(['DIFFERENT PRODUCT — WHAT CAME INSTEAD (KG SHORT)','']);
+    pairs.sort((a,b)=>b[1]-a[1]).forEach(p=>out.push([p[0], fm(p[1]), {bg:'#e8daef', fg:'#4a235a', bold:true, size:11}]));
+    out.push(['','']);
+  }
+  return out;
+}
+function varSubRows_(sub){
+  const rows = rptItems_(sub).map(it=>({
+    item: it,
+    cnf: (state.masters.cnfs||[]).find(c=>String(c.code)===String(sub.cnfCode)) || {code:sub.cnfCode, name:sub.cnfName},
+    product: state.masters.products.find(pp=>pp.code===it.code) || {code:it.code, name:it.name, category:it.category}
+  }));
+  rows._raw = true; return rows;
+}
+function varianceSummaryRows_(rows, opts){
   const recs = varianceRecords_(rows); if(!recs.length) return [];
   const sb = varSubtotals_(recs), fm = n=>Math.round(n*10)/10;
   const out = [['SAP STOCK VS PHYSICAL STOCK MISMATCH (KG)',''],
@@ -8396,9 +8434,10 @@ function varianceSummaryRows_(rows){
       out.push([`${g.label}  (${g.n} product${g.n===1?'':'s'} · ${g.cnfs} CNF${g.cnfs===1?'':'s'})`, fm(g.kg), g.noReason ? {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5} : {bg:K.bg, fg:K.fg, bold:true, size:11.5}]); });
     out.push(['','']);
   }
+  out.push(...varCatBlocks_(recs));
   out.push(['Net (Physical − SAP Stock)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
   if(sb.noReason) out.push(['⚠ Differences with NO reason (products)', sb.noReason, {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5}]);
-  out.push(['Product-wise list: see sheet "Variance Report"','']);
+  out.push([opts && opts.single ? 'Product-wise: see Data sheet — columns "SAP Qty (kg)" and "Variance Reason"' : 'Product-wise list: see sheet "Variance Report"','']);
   out.push(['','']);
   return out;
 }
