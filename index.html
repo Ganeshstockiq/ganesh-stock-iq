@@ -385,6 +385,21 @@ main{flex:1;}
 .var-preview{margin-top:6px;font-size:11.5px;color:var(--ink-soft);}
 .var-preview b{color:var(--ink);font-family:var(--mono);}
 .var-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #ecdfbe;font-size:11.5px;color:var(--ink-soft);}
+.var-quick2{margin-top:10px;padding-top:10px;border-top:1px dashed #ecdfbe;}
+.vq-t{font-size:11.5px;color:var(--ink-soft);margin-bottom:6px;font-weight:600;}
+.vq-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+@media(max-width:560px){.vq-row{grid-template-columns:1fr;}}
+.vq-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 12px;border-radius:10px;border:1.5px solid #d9c9a0;background:#fffdf7;color:var(--ink);cursor:pointer;font-family:inherit;}
+.vq-btn b{font-size:13px;}
+.vq-btn small{font-size:11px;color:var(--ink-soft);}
+.vq-btn:hover{background:#fff6e0;border-color:#c9a24a;}
+.vq-nf{border-color:#e6a39b;background:#fdf1ef;}
+.vq-nf b{color:#922b21;}
+.vq-nf:hover{background:#fadbd8;border-color:#c0392b;}
+.var-nf{background:#fdf1ef;border:1px solid #e6a39b;border-radius:9px;padding:10px 12px;}
+.var-nf-t{font-weight:700;font-size:13px;color:#922b21;margin-bottom:3px;}
+.var-nf-s{font-size:12px;color:var(--ink);margin:2px 0 4px;}
+.var-nf-h{font-size:11.5px;color:var(--ink-soft);margin:6px 0 8px;}
 .var-special{background:#fff6e5;border:1px solid #f0c27a;border-radius:9px;padding:10px 12px;}
 .var-special-t{font-weight:700;font-size:13px;margin-bottom:4px;}
 .var-special-s{font-size:12px;color:var(--ink-soft);margin:4px 0 8px;}
@@ -1127,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-23.152';
+const APP_VERSION = '2026-12-24.154';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -3787,7 +3802,7 @@ function reasonText_(code){
   // product that came INSTEAD of another one: the excess over SAP is that product (auto, no choice needed)
   if(sel.subFor && !sel.manual && dir==='excess') return `${q} - Different product received instead of ${varProdName_(sel.subFor)} (${sel.subFor})`;
   if(sel.opt==='wrong_product') return (dir==='short' && sel.wrongCode) ? `${q} - Different product: received ${varProdName_(sel.wrongCode)} (${sel.wrongCode}) instead` : '';
-  if(sel.opt==='not_received') return `${q} - Not Received By CNF`;
+  if(sel.opt==='not_received') return dir==='short' ? `${q} - Stock Not Found` : '';
   if(!sel.opt || sel.opt==='wrong_pending' || sel.opt==='wrong_received') return '';
   if(varStale_(code)) return '';
   const valid = (VAR_OPTS[dir]||[]).some(o=>o[0]===sel.opt);
@@ -3801,7 +3816,16 @@ function varBlockHtml_(code, ctx){
   const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   const sel = varSel_(code)||{};
   const p = state.masters.products.find(pp=>pp.code===code);
-  if(sel.opt==='not_received' || (sel.opt==='wrong_product' && sel.wrongCode && !(ctx.filled && ctx.diff!=null && ctx.diff>VARIANCE_TOLERANCE_KG))){
+  if(sel.opt==='not_received' && (!ctx.filled || reasonText_(code))){
+    const sapKg = ctx.sapRow ? ctx.sapRow.currentStockKg : 0, txt = reasonText_(code);
+    return `<div class="reason-row var-nf" data-varblock="${code}">
+      <div class="var-nf-t">✓ Stock Not Found at CNF</div>
+      <div class="var-nf-s">${ctx.filled ? `SAP shows ${fmtKg(sapKg)} kg, physically available ${fmtKg(enteredKgFor(code))} kg. The shortfall is saved as <b>Stock Not Found</b>.` : `SAP shows ${fmtKg(sapKg)} kg but nothing was found physically. No MFD needed.`}</div>
+      ${txt ? `<div class="var-preview">Will be saved as: <b>${esc(txt)}</b></div>` : ''}
+      <div class="var-nf-h">Some stock is available after all? Enter its MFD and quantity above — only the shortfall is recorded.</div>
+      <button type="button" class="btn btn-ghost btn-sm" data-varundo="${code}">Undo</button></div>`;
+  }
+  if(sel.opt==='wrong_product' && sel.wrongCode && !(ctx.filled && ctx.diff!=null && ctx.diff>VARIANCE_TOLERANCE_KG)){
     const txt = reasonText_(code);
     return `<div class="reason-row var-special" data-varblock="${code}"><div class="var-special-t">🔁 Different product received: ${esc(varProdName_(sel.wrongCode||''))}</div>
       <div class="var-special-s">${txt ? 'Will be saved as: <b>'+esc(txt)+'</b>' : 'Entered stock is not short of SAP, so no reason is needed.'}<br>Enter only what is physically available of this product. If none is left, leave the quantity blank — the SAP stock is then recorded as short.</div>
@@ -3818,8 +3842,11 @@ function varBlockHtml_(code, ctx){
   if(!ctx.filled){
     const row = ctx.sapRow;
     if(row && row.currentStockKg>0 && !row.extra){
-      return `<div class="var-quick" data-varblock="${code}"><span>Another product sent instead?</span>
-        <button type="button" class="chip" data-wrongbtn="${code}">Different product received</button></div>`;
+      return `<div class="var-quick2" data-varblock="${code}"><div class="vq-t">No stock to enter for this product?</div>
+        <div class="vq-row">
+          <button type="button" class="vq-btn vq-nf" data-notrecv="${code}"><b>✕ Stock Not Found</b><small>SAP shows ${fmtKg(row.currentStockKg)} kg · nothing here · no MFD needed</small></button>
+          <button type="button" class="vq-btn" data-wrongbtn="${code}"><b>⇄ Different product received</b><small>another product came instead</small></button>
+        </div></div>`;
     }
     return '';
   }
@@ -8260,7 +8287,7 @@ function varReasonLabel_(o){
   if(!t.trim()) return 'No Reason Given — '+dir;
   if(/different product|wrong product/.test(t)) return 'Different Product';
   if(/damage/.test(t)) return 'Damaged Stock';
-  if(/stock (missing|not found)|not received/.test(t)) return 'Stock Not Found';
+  if(/stock (missing|not found)|not received/.test(t)) return (o.entered!=null && o.entered<0.05) ? 'Stock Not Found — Nothing Physical' : 'Stock Not Found — Partly Short';
   if(/delivery short|short delivery/.test(t)) return 'Delivery Short';
   if(/delivery excess|extra delivery|excess delivery/.test(t)) return 'Delivery Excess';
   if(/mismatch/.test(t)) return 'Delivery Mismatch — '+dir;
@@ -11250,7 +11277,7 @@ function varGuardCheck_(t){
   if(t.closest('#varPopup')) return null;
   const card = t.closest('[data-prow]');
   if(card && card.dataset.prow===code) return null;                       // still inside the same product card
-  if(t.closest('[data-addbatch],[data-copymfd],[data-varundo],[data-wrongbtn],#btnSaveDraft,#btnSubmitPartial,#btnFinalReview,.toast')) return null;
+  if(t.closest('[data-addbatch],[data-copymfd],[data-varundo],[data-wrongbtn],[data-notrecv],#btnSaveDraft,#btnSubmitPartial,#btnFinalReview,.toast')) return null;
   const btn = t.closest('button'); if(btn && /log ?out/i.test(btn.textContent||'')) return null;
   return hasUnresolvedVariance(code) ? code : null;
 }
@@ -11321,7 +11348,7 @@ function bindVarEventsOnce_(){
       delete state.draftItems[code];
       state.varianceSel[code] = {opt:'not_received'};
       autoSaveDraft(); rerenderOneRow(code);
-      showToast('Marked as Not Received By CNF — SAP quantity will be recorded as short. No MFD needed.');
+      showToast('Marked as Stock Not Found — SAP quantity is saved as short. No MFD needed.');
     } else if(b.dataset.wrongbtn){
       chooseDifferentProduct_(b.dataset.wrongbtn);
     } else if(b.dataset.varmanual){
@@ -11525,6 +11552,21 @@ function wireKeyboardFlow(){
     inp.onkeydown = (e)=>{
       if(e.key !== 'Enter') return;
       e.preventDefault();
+      // Still short of SAP after this batch: open the next MFD batch right here (no pop-up) —
+      // the rest of the stock may carry another MFD. The reason is asked only when the CNF moves on.
+      const qc = inp.dataset.qtycode, qi = Number(inp.dataset.batch);
+      if(state.sapUpload && state.role==='cnf' && inp.value!=='' && qc){
+        const list = state.draftItems[qc]||[], pp = state.masters.products.find(x=>x.code===qc), dn = varDiffNow_(qc);
+        if(pp && qi===list.length-1 && dn < -VARIANCE_TOLERANCE_KG){
+          lastAddBatchTap_ = Date.now();
+          list.push({qty:'', uom:pp.defaultUOM, mfd:''});
+          rerenderOneRow(qc); autoSaveDraft();
+          const nm = document.querySelector(`[data-mfdcode="${qc}"][data-batch="${list.length-1}"]`);
+          if(nm){ nm.focus(); }
+          showToast(`${fmtKg(-dn)} kg still short of SAP — enter the next MFD batch, or move on to give a reason.`);
+          return;
+        }
+      }
       const next = mfdInputs[i+1];
       if(next){ next.focus(); next.select(); }
       else { inp.blur(); } // last field on the page — nothing further to jump to
