@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-24.155';
+const APP_VERSION = '2026-12-24.159';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -1845,11 +1845,13 @@ function buildDetailedReportRows(sub){
     byStatus[lbl] = (byStatus[lbl]||0) + 1;
     const nf = !it.mfd && kg===0 && String(it.varianceReason||'').trim();   // nothing physical (no MFD by design)
     if(!it.mfd && !nf) noMfd++;
-    if(nf){ byStatus['No MFD'] = (byStatus['No MFD']||0) - 1; byStatus['Stock Not Found (no stock)'] = (byStatus['Stock Not Found (no stock)']||0) + 1; }
+    if(nf){ byStatus['No MFD'] = (byStatus['No MFD']||0) - 1; byStatus['NF'] = (byStatus['NF']||0) + 1; }
     if(safetyStatusFor(it, p)==='low') belowSafety++;
   });
   const kf = n => Number(n.toFixed(1));
   const summaryRows = [
+    ...ageingSummaryRows_(byStatus),
+    ...varianceSummaryRows_(varSubRows_(sub), {lean:true}),
     ['CNF / CFA DETAILS',''],
     ['CNF / CFA Code', sub.cnfCode||''],
     ['CNF / CFA Name', sub.cnfName||''],
@@ -1863,13 +1865,8 @@ function buildDetailedReportRows(sub){
     ['Below Safety Stock', belowSafety],
     ['Lines without MFD', noMfd],
     ['',''],
-    ...varianceSummaryRows_(varSubRows_(sub), {single:true}),
     ['STOCK BY CATEGORY (kg)',''],
     ...Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,kg])=>[c, kf(kg)]),
-    ['',''],
-    ['AGEING BREAKDOWN (line count)',''],
-    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(x=>byStatus[x]).map(x=>[ageSummaryName_(x), byStatus[x]]),
-    ...Object.keys(byStatus).filter(x=>!['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].includes(x)).map(x=>[x, byStatus[x]]),
   ];
   const SEV = ['Expired','Near Expiry','Critical','Ageing','Normal','Fresh'];
   const byProd = {};
@@ -2489,6 +2486,9 @@ function latestSubmissionFor(cnfCode){
   // already known locally. (The CNF panel keeps its own existing behaviour
   // untouched — this is only about what MIS/Admin see and export.)
   if(state.role==='mis' || state.role==='admin'){
+    const ck = corrList_().length+'|'+(state.lastDataSyncAt||0)+'|'+state.submissions.length;
+    if(state._corrKey!==ck){ state._corrKey = ck; applyCorrections_(); }
+    if(!state._corrLoadTried){ state._corrLoadTried = true; loadCorrections_().then(()=>{ applyCorrections_(); render(); }).catch(()=>{}); }
     const snap = state.currentSnapshots && state.currentSnapshots[String(cnfCode)];
     if(snap && (!newest || new Date(snap.timestamp) >= new Date(newest.timestamp))) return snap;
   }
@@ -7535,26 +7535,26 @@ function buildMisPivotSummaryRows(rows){
   rows.forEach(r=>{
     byCategory[r.product.category] = (byCategory[r.product.category]||0) + r.item.kgQty;
     byCnf[r.cnf.name] = (byCnf[r.cnf.name]||0) + r.item.kgQty;
-    byStatus[r.ageStatus.label] = (byStatus[r.ageStatus.label]||0) + 1;
+    const nf = !r.item.mfd && !(Number(r.item.kgQty)>0) && String(r.item.varianceReason||'').trim();
+    const lk = nf ? 'NF' : r.ageStatus.label;
+    byStatus[lk] = (byStatus[lk]||0) + 1;
     if(r.safetyStatus==='low') belowSafety++;
   });
   const kgFmt = n => Number(n.toFixed(1));
   const out = [
+    ...ageingSummaryRows_(byStatus),
+    ...varianceSummaryRows_(rows, {lean:true}),
     ['AT A GLANCE',''],
     ['Total Stock (kg)', kgFmt(totalKg)],
     ['Total Lines', rows.length],
     ['CNFs Represented', new Set(rows.map(r=>r.cnf.code)).size],
     ['Below Safety Stock', belowSafety],
     ['',''],
-    ...varianceSummaryRows_(rows),
     ['STOCK BY CATEGORY (kg)',''],
     ...Object.entries(byCategory).sort((a,b)=>b[1]-a[1]).map(([cat,kg])=>[cat, kgFmt(kg)]),
     ['',''],
     ['STOCK BY CNF (kg)',''],
     ...Object.entries(byCnf).sort((a,b)=>b[1]-a[1]).map(([cnf,kg])=>[cnf, kgFmt(kg)]),
-    ['',''],
-    ['AGEING BREAKDOWN (line count)',''],
-    ...['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD'].filter(s=>byStatus[s]).map(s=>[ageSummaryName_(s), byStatus[s]]),
   ];
   return out;
 }
@@ -7784,8 +7784,24 @@ async function loadCorrections_(){
   if(!(state.role==='mis'||state.role==='admin') || !getApiUrl() || !isSupabaseUrl(getApiUrl())) return;
   try{
     const res = await apiPost('listCorrections',{});
-    if(res && Array.isArray(res.corrections)){ state.corrections = res.corrections; try{ lsSet('corrections', state.corrections); }catch(e){} }
+    if(res && Array.isArray(res.corrections)){ state.corrections = res.corrections; try{ lsSet('corrections', state.corrections); }catch(e){} state._corrKey = null; }
   }catch(e){ /* keep the local copy */ }
+}
+// Safety net: every logged MFD correction is re-applied to the stock lines that were submitted BEFORE it was made,
+// so product-wise / CNF-wise reports, exports and emails always show the corrected MFD (even after a re-sync).
+function applyCorrections_(){
+  const list = corrList_(); if(!list.length) return;
+  const apply = x=>{
+    if(!x || !Array.isArray(x.items)) return;
+    const ts = new Date(x.timestamp).getTime();
+    list.forEach(c=>{
+      if(c.field!=='mfd' || String(c.cnfCode)!==String(x.cnfCode)) return;
+      const at = new Date(c.at).getTime(); if(isFinite(at) && isFinite(ts) && ts>at) return;   // a newer entry by the CNF is never touched
+      const o = corrIso_(c.oldValue), n = corrIso_(c.newValue); if(!o || !n) return;
+      x.items.forEach(i=>{ if(String(i.code)===String(c.productCode) && String(i.mfd||'')===o) i.mfd = n; });
+    });
+  };
+  (state.submissions||[]).forEach(apply); Object.values(state.currentSnapshots||{}).forEach(apply);
 }
 function corrEditor_(){
   const u = state.role==='admin' ? state.adminUser : state.misUser;
@@ -7871,19 +7887,22 @@ function bindCorrection_(){
       const res = await apiPost('correctItem',{cnfCode:cnfEl.value, productCode:String(it.code), field, mfd:it.mfd||'', oldValue: field==='qty'?it.qty:'', newValue:nEl.value, remark});
       if(!res || res.error || !res.ok) throw new Error((res&&res.error)||'Could not save.');
       const ratio = (field==='qty' && Number(it.qty)>0) ? Number(it.kgQty)/Number(it.qty) : 0;
+      // remember the OLD values first — `it` is itself one of the lines being patched, so reading it.mfd/it.qty later would see the NEW value and skip every other copy
+      const oldMfd = String(it.mfd||''), oldQty = Number(it.qty);
       const patch = x=>{ if(x && String(x.cnfCode)===String(cnfEl.value)) (x.items||[]).forEach(i=>{
-        if(String(i.code)!==String(it.code) || String(i.mfd||'')!==String(it.mfd||'')) return;
-        if(field==='mfd') i.mfd = nEl.value; else if(Number(i.qty)===Number(it.qty)){ i.qty = Number(nEl.value); i.kgQty = Math.round(Number(nEl.value)*ratio*1000)/1000; }
+        if(String(i.code)!==String(it.code) || String(i.mfd||'')!==oldMfd) return;
+        if(field==='mfd') i.mfd = nEl.value; else if(Number(i.qty)===oldQty){ i.qty = Number(nEl.value); i.kgQty = Math.round(Number(nEl.value)*ratio*1000)/1000; }
       }); };
       state.submissions.forEach(patch); Object.values(state.currentSnapshots||{}).forEach(patch);
       const p = state.masters.products.find(x=>x.code===it.code);
       corrList_().unshift({id:'L'+Date.now(), cnfCode:cnfEl.value, cnfName:(state.masters.cnfs.find(c=>String(c.code)===String(cnfEl.value))||{}).name||'', productCode:String(it.code), productName:p?p.name:(it.name||''),
         field, oldValue: field==='mfd'?fmtD(it.mfd):String(it.qty), newValue: field==='mfd'?fmtD(nEl.value):String(Number(nEl.value)), remark, by:ed.name, role:ed.role, at:new Date().toISOString()});
-      try{ lsSet('corrections', state.corrections); lsSet('currentSnapshots', state.currentSnapshots); }catch(e){}
+      try{ lsSet('corrections', state.corrections); lsSet('currentSnapshots', state.currentSnapshots); lsSet('submissions', state.submissions); }catch(e){}
+      state._corrKey = null;
       showToast('Correction saved and recorded under '+ed.name);
       loadCorrections_().then(()=>render());
       render();
-    }catch(e){ msg.textContent=String(e.message||e); btn.disabled=false; }
+    }catch(e){ msg.textContent=String(e.message||e); btn.disabled=false; showToast('Correction NOT saved — '+String(e.message||e)); }
   };
 }
 function SubmitterFixCard_(){
@@ -8385,31 +8404,22 @@ function varianceSheets_(rows){
   sh.rows.pop(); sh.styles.pop();
   return [sh];
 }
-// Category-wise kg for every reason the CNF chose (Stock Not Found and Different Product first)
-function varCatBlocks_(recs){
-  const fm = n=>Math.round(n*10)/10, groups = new Map(), pairs = [];
-  recs.forEach(o=>{
-    let label = varReasonLabel_(o);
-    if(/^Stock Not Found/.test(label)) label = 'Stock Not Found';
-    if(label==='Different Product') label = o.diff<0 ? 'Different Product — SAP product short' : 'Different Product — received instead';
-    let g = groups.get(label); if(!g){ g = {label, kind:o.kind, cats:new Map(), kg:0, noReason:!String(o.reason||'').trim()}; groups.set(label,g); }
-    const c = o.category||'Other', e = g.cats.get(c)||{kg:0,n:0}; e.kg += Math.abs(o.diff); e.n++; g.cats.set(c,e); g.kg += Math.abs(o.diff);
-    if(o.diff<0){ const m = /received (.+?) \((\d+)\) instead/i.exec(String(o.reason||'')); if(m) pairs.push([`${o.name}  →  received ${m[1]}`, Math.abs(o.diff)]); }
+// Ageing block for Summary sheets: coloured, plain-English labels (also explains "No MFD" and "Stock Not Found")
+function ageingSummaryRows_(byStatus){
+  const ST = {'Expired':{bg:'#f6d3d3',fg:'#8b1a1a'}, 'Near Expiry':{bg:'#fde2c8',fg:'#8a3b00'}, 'Critical':{bg:'#fde2c8',fg:'#8a3b00'},
+    'Ageing':{bg:'#fcf3cf',fg:'#7d6608'}, 'Normal':{bg:'#d5f5e3',fg:'#1e6b3a'}, 'Fresh':{bg:'#d5f5e3',fg:'#1e6b3a'},
+    'No MFD':{bg:'#e5e8eb',fg:'#3d4852'}, 'NF':{bg:'#d6eaf8',fg:'#1b4f72'}};
+  const LAB = {'No MFD':'No MFD — stock entered without a manufacturing date', 'NF':'Stock Not Found — no physical stock (no MFD needed)'};
+  const out = [['AGEING BREAKDOWN (line count)','']];
+  const order = ['Expired','Near Expiry','Critical','Ageing','Normal','Fresh','No MFD','NF'];
+  const known = order.filter(k=>byStatus[k]>0);
+  const extra = Object.keys(byStatus).filter(k=>!order.includes(k) && byStatus[k]>0);
+  known.concat(extra).forEach(k=>{
+    const lab = LAB[k] || ageSummaryName_(k);
+    const st = ST[k] || (/ageing/i.test(k) ? ST.Ageing : {bg:'#f4f6f7',fg:'#1f2933'});
+    out.push([lab, byStatus[k], Object.assign({bold:true, size:11.5}, st)]);
   });
-  const rank = l=> /^Stock Not Found/.test(l) ? 0 : /^Different Product — SAP/.test(l) ? 1 : /^Different Product/.test(l) ? 2 : 3;
-  const out = [];
-  Array.from(groups.values()).sort((a,b)=>rank(a.label)-rank(b.label) || b.kg-a.kg).forEach(g=>{
-    const K = VAR_KINDS[g.kind]||VAR_KINDS.short, st = g.noReason ? {bg:'#fadbd8', fg:'#922b21', bold:true, size:11.5} : {bg:K.bg, fg:K.fg, bold:true, size:11.5};
-    out.push([`${g.label.toUpperCase()} — CATEGORY-WISE (KG)`,'']);
-    Array.from(g.cats.entries()).sort((a,b)=>b[1].kg-a[1].kg).forEach(([c,e])=>out.push([`${c}  (${e.n} product${e.n===1?'':'s'})`, fm(e.kg), st]));
-    out.push([`Total — ${g.label}`, fm(g.kg), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
-    out.push(['','']);
-  });
-  if(pairs.length){
-    out.push(['DIFFERENT PRODUCT — WHAT CAME INSTEAD (KG SHORT)','']);
-    pairs.sort((a,b)=>b[1]-a[1]).forEach(p=>out.push([p[0], fm(p[1]), {bg:'#e8daef', fg:'#4a235a', bold:true, size:11}]));
-    out.push(['','']);
-  }
+  out.push(['','']);
   return out;
 }
 function varSubRows_(sub){
@@ -8420,24 +8430,69 @@ function varSubRows_(sub){
   }));
   rows._raw = true; return rows;
 }
-function varianceSummaryRows_(rows, opts){
+// Summary block: totals first, then ONE compact tree — Reason > Category > Product (code · name) with kg
+// Lean block for the regular Summary sheets: only what is NOT FOUND at the CNF (category-wise, like the email card)
+// and the "instead of" lines for different products. The full mismatch analysis stays in the separate Mismatch report.
+function varianceLeanRows_(rows){
   const recs = varianceRecords_(rows); if(!recs.length) return [];
-  const sb = varSubtotals_(recs), fm = n=>Math.round(n*10)/10;
-  const out = [['SAP STOCK VS PHYSICAL STOCK MISMATCH (KG)',''],
-    [`TOTAL MISMATCH — ${sb.n} product${sb.n===1?'':'s'}`, fm(sb.gross), {bg:'#2c3e50', fg:'#ffffff', bold:true, size:12}]];
-  VAR_ORDER.forEach(k=>{ const K = VAR_KINDS[k];
-    out.push([`${K.label.toUpperCase()} — ${sb.t[k].n} product${sb.t[k].n===1?'':'s'}`, sb.t[k].n ? fm(sb.t[k].kg) : 0, sb.t[k].n ? {bg:K.bg, fg:K.fg, bold:true, size:11.5} : {bg:'#f4f6f7', fg:'#9aa5b1', size:11}]); });
-  const rs = varReasonStats_(recs);
-  if(rs.length){
-    out.push(['','']); out.push(['REASON-WISE BREAKDOWN (KG)','']);
-    rs.forEach(g=>{ const K = VAR_KINDS[g.kind]||VAR_KINDS.short;
-      out.push([`${g.label}  (${g.n} product${g.n===1?'':'s'} · ${g.cnfs} CNF${g.cnfs===1?'':'s'})`, fm(g.kg), g.noReason ? {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5} : {bg:K.bg, fg:K.fg, bold:true, size:11.5}]); });
+  const fm = n=>Math.round(n*10)/10, multi = new Set(recs.map(o=>String(o.cnf.code))).size>1;
+  const cats = {}; let tot = 0;
+  recs.filter(o=>o.diff<-VARIANCE_TOLERANCE_KG).forEach(o=>{ const c = o.category||'Other', v = Math.abs(o.diff); cats[c] = (cats[c]||0)+v; tot += v; });
+  const out = [];
+  const ent = Object.entries(cats).filter(x=>x[1]>=0.05).sort((a,b)=>b[1]-a[1]);
+  if(ent.length){
+    out.push(['STOCK NOT FOUND @CNF — CATEGORY-WISE (KG)','']);
+    ent.forEach(([c,v])=>out.push([c, fm(v), {bg:'#fadbd8', fg:'#922b21', bold:true, size:11.5}]));
+    out.push(['Total — Stock Not Found', fm(tot), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
     out.push(['','']);
   }
-  out.push(...varCatBlocks_(recs));
-  out.push(['Net (Physical − SAP Stock)', fm(sb.net), {bg:'#e1e6ec', fg:'#1f2933', bold:true}]);
+  const pairs = [];
+  recs.filter(o=>o.diff<0).forEach(o=>{
+    const m = /received (.+?) \((\d+)\) instead/i.exec(String(o.reason||'')); if(!m) return;
+    const b = recs.find(x=>String(x.cnf.code)===String(o.cnf.code) && String(x.code)===m[2] && x.diff>0);
+    pairs.push([`Instead of ${o.name} — ${m[1]} received${multi?`  (${o.cnf.name})`:''}`, fm(b ? b.diff : Math.abs(o.diff))]);
+  });
+  if(pairs.length){
+    out.push(['DIFFERENT PRODUCT RECEIVED (KG)','']);
+    pairs.sort((a,b)=>b[1]-a[1]).forEach(p=>out.push([p[0], p[1], {bg:'#ead9f7', fg:'#5b2a86', bold:true, size:11}]));
+    out.push(['','']);
+  }
+  return out;
+}
+function varianceSummaryRows_(rows, opts){
+  if(opts && opts.lean) return varianceLeanRows_(rows);
+  const recs = varianceRecords_(rows); if(!recs.length) return [];
+  const sb = varSubtotals_(recs), fm = n=>Math.round(n*10)/10, NB = '\u00A0';
+  const out = [['SAP STOCK VS PHYSICAL STOCK MISMATCH (KG)',''],
+    [`TOTAL MISMATCH — ${sb.n} product${sb.n===1?'':'s'}`, fm(sb.gross), {bg:'#2c3e50', fg:'#ffffff', bold:true, size:12}]];
+  VAR_ORDER.forEach(k=>{ if(!sb.t[k].n) return; const K = VAR_KINDS[k];
+    out.push([`${K.label} — ${sb.t[k].n} product${sb.t[k].n===1?'':'s'}`, fm(sb.t[k].kg), {bg:K.bg, fg:K.fg, bold:true, size:11.5}]); });
   if(sb.noReason) out.push(['⚠ Differences with NO reason (products)', sb.noReason, {bg:'#c0392b', fg:'#ffffff', bold:true, size:11.5}]);
-  out.push([opts && opts.single ? 'Product-wise: see Data sheet — columns "SAP Qty (kg)" and "Variance Reason"' : 'Product-wise list: see sheet "Variance Report"','']);
+  out.push(['','']);
+  out.push(['REASON-WISE, CATEGORY-WISE (KG)','']);
+  const groups = new Map();
+  recs.forEach(o=>{
+    let label = varReasonLabel_(o); if(/^Stock Not Found/.test(label)) label = 'Stock Not Found';
+    let g = groups.get(label); if(!g){ g = {label, kind:o.kind, kg:0, cnfs:new Set(), cats:new Map(), noReason:!String(o.reason||'').trim(), n:0}; groups.set(label,g); }
+    const kg = Math.abs(o.diff), cat = o.category||'Other';
+    g.kg += kg; g.cnfs.add(o.cnf.code);
+    let c = g.cats.get(cat); if(!c){ c = {kg:0, prods:new Map()}; g.cats.set(cat,c); }
+    c.kg += kg;
+    let p = c.prods.get(o.code); if(!p){ p = {code:o.code, name:o.name, kg:0, cnfs:new Set(), note:''}; c.prods.set(o.code,p); g.n++; }
+    p.kg += kg; p.cnfs.add(o.cnf.code);
+    if(label==='Different Product'){
+      const m = /received (.+?) \((\d+)\) instead/i.exec(String(o.reason||''));
+      p.note = o.diff<0 ? (m ? ` → received ${m[1]}` : ' → another product came') : ' (received instead)';
+    } else if(label==='Stock Not Found'){ p.note = o.entered<0.05 ? ' · nothing found' : ' · partly found'; }
+  });
+  const rank = l=> l==='Stock Not Found' ? 0 : l==='Different Product' ? 1 : 2;
+  Array.from(groups.values()).sort((a,b)=>rank(a.label)-rank(b.label) || b.kg-a.kg).forEach(g=>{
+    const K = VAR_KINDS[g.kind]||VAR_KINDS.short;
+    out.push([`${g.label.toUpperCase()}  ·  ${g.n} product${g.n===1?'':'s'}${g.cnfs.size>1?` · ${g.cnfs.size} CNFs`:''}`, fm(g.kg), {bg:g.noReason?'#c0392b':K.head, fg:'#ffffff', bold:true, size:12}]);
+    Array.from(g.cats.entries()).sort((a,b)=>b[1].kg-a[1].kg).forEach(([cat,c])=>{
+      out.push([`${NB}${NB}${cat}  (${c.prods.size} product${c.prods.size===1?'':'s'})`, fm(c.kg), {bg:K.bg, fg:K.fg, bold:true, size:11.5}]);
+    });
+  });
   out.push(['','']);
   return out;
 }
