@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-24.160';
+const APP_VERSION = '2026-12-24.161';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7913,7 +7913,9 @@ function bindCorrection_(){
         }
       }catch(e){ /* the local copy already shows the correction */ }
       state._corrKey = null; render();
-    }catch(e){ msg.textContent=String(e.message||e); btn.disabled=false; showToast('Correction NOT saved — '+String(e.message||e)); }
+    }catch(e){ msg.textContent=String(e.message||e); btn.disabled=false;
+      const em = /unknown action/i.test(String(e.message||e)) ? 'The database does not have the correction function yet. Ask the admin to run supabase_security.sql once in the Supabase SQL Editor (it is safe to re-run).' : String(e.message||e);
+      msg.textContent = em; showToast('Correction NOT saved — '+em); }
   };
 }
 function SubmitterFixCard_(){
