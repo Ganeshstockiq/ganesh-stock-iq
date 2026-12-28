@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co https://script.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://api.emailjs.com https://*.supabase.co https://script.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-24.161';
+const APP_VERSION = '2026-12-28.162';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4314,7 +4314,7 @@ function EmployeeMappingScreen(){
             ${state.masters.cnfs.map(c=>`<option value="${c.code}" ${m.cnfCode===c.code?'selected':''}>${c.name} · ${c.code}</option>`).join('')}
           </select></td>
           <td><input type="text" data-mapname="${i}" value="${m.employeeName||''}" placeholder="Employee name" style="width:150px;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:5px 7px;border-radius:6px;"></td>
-          <td><input type="email" data-mapemail="${i}" value="${m.employeeEmail||''}" placeholder="employee@ganeshconsumer.com" style="width:200px;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:5px 7px;border-radius:6px;"></td>
+          <td><input type="text" data-mapemail="${i}" value="${m.employeeEmail||''}" placeholder="employee@ganeshconsumer.com" style="width:200px;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:5px 7px;border-radius:6px;"></td>
           <td><span data-removemap="${i}" title="Remove this mapping" style="cursor:pointer;color:var(--red);font-weight:700;">✕</span></td>
         </tr>`).join('') || `<tr><td colspan="4" style="text-align:center;padding:20px;">No mappings yet — add one below.</td></tr>`}
       </tbody>
@@ -4323,6 +4323,18 @@ function EmployeeMappingScreen(){
       <button class="btn btn-ghost btn-sm" id="btnAddMapping">+ Add Mapping</button>
       <button class="btn btn-primary btn-sm" id="btnSaveMappings">Save Mappings</button>
     </div>
+  </div>
+  <div class="panel-card">
+    <h4>Bulk Add Mappings (paste)</h4>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">One line per employee: <b>CNF code · name · e-mail(s)</b>. Separate with Tab (straight from Excel), <code>|</code> or spaces — several e-mails of the same person can be comma-separated. Example:<br><span style="font-family:var(--mono);">3100 | Ram Kumar (ASM) | ram@ganeshconsumer.com, ram2@ganeshconsumer.com</span></p>
+    <textarea id="mapPaste" rows="6" placeholder="3100 | Ram Kumar (ASM) | ram@ganeshconsumer.com&#10;3100 | Sita Devi (Sales Coordinator) | sita@ganeshconsumer.com" style="width:100%;box-sizing:border-box;background:var(--input-bg);border:1px solid var(--line);color:var(--surface-text);padding:8px 10px;border-radius:8px;font-family:var(--mono);font-size:12px;"></textarea>
+    <div style="margin-top:8px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <label style="font-size:12.5px;"><input type="radio" name="mapMode" value="merge" checked> Add / update</label>
+      <label style="font-size:12.5px;"><input type="radio" name="mapMode" value="replace"> Replace all existing</label>
+      <button class="btn btn-primary btn-sm" id="btnPasteMap">Apply</button>
+      <button class="btn btn-ghost btn-sm" id="btnMapToText">Load current mappings into box</button>
+    </div>
+    <div id="mapPasteMsg" style="margin-top:8px;font-size:12px;color:var(--ink-soft);"></div>
   </div>
   <div class="panel-card">
     <h4>Send Overdue Reminders</h4>
@@ -4354,6 +4366,14 @@ function EmailConfigScreen(){
       <button class="btn btn-dark btn-sm" id="btnSendTestEmail">✉ Send Test Email</button>
     </div>
     <div id="testEmailResult" style="margin-top:8px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
+  </div>
+
+  <div class="panel-card">
+    <h4>Dashboard E-mail Sender (EmailJS)</h4>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">Used only by <b>MIS → Email Dashboard</b> (CNF-wise one-click mails sent as <b>mis.support@ganeshconsumer.com</b>). In EmailJS: connect the mis.support mailbox as a Service, and create one template with To = <code>{{to_email}}</code>, Cc = <code>{{cc_email}}</code>, Subject = <code>{{subject}}</code>, Body = <code>{{{html_body}}}</code>, plus three <i>Variable Attachments</i> named <code>attach1</code>, <code>attach2</code>, <code>attach3</code> (file names <code>{{attach1_name}}</code> etc.). Attachments need an EmailJS paid plan.</p>
+    <div class="fg" style="margin-bottom:10px;"><label>EmailJS Public Key</label><input type="text" id="cfgEjsPublic" value="${escapeHtml(cfg.ejsPublicKey||'')}" placeholder="Public Key"></div>
+    <div class="fg" style="margin-bottom:10px;"><label>EmailJS Service ID</label><input type="text" id="cfgEjsService" value="${escapeHtml(cfg.ejsService||'')}" placeholder="service_xxxxxxx"></div>
+    <div class="fg"><label>EmailJS Template ID</label><input type="text" id="cfgEjsTemplate" value="${escapeHtml(cfg.ejsTemplate||'')}" placeholder="template_xxxxxxx"></div>
   </div>
 
   <div class="panel-card">
@@ -6068,9 +6088,9 @@ function AdminAudit(){
 
 /* ================= MIS / BACK OFFICE PANEL ================= */
 function MisPanel(){
-  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['export','Export Centre']];
-  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, export:MisExport};
-  const noChrome = ['movement','messages','emaillog'];
+  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['emaildash','Email Dashboard'],['export','Export Centre']];
+  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, emaildash:EmailDashboardScreen, export:MisExport};
+  const noChrome = ['movement','messages','emaillog','emaildash'];
   return `<div class="console">
     <div class="sidenav-overlay ${state.sideOpen?'open':''}" id="navOverlay"></div>
     <div class="sidenav ${state.sideOpen?'open':''}">
@@ -6868,6 +6888,244 @@ function buildMergedOrdersExportRows(rows, lookup){
 // for each CNF's next submission. Reuses the same builders (and the same
 // backend action) as that CNF-side flow so there is only ever one way this
 // report gets built, never a second, separately-computed version.
+/* ---------------- Email Dashboard — one-click CNF-wise e-mails (sent through EmailJS) ---------------- */
+function parseEmails_(s){
+  const seen = new Set(), out = [];
+  (String(s||'').match(/[^\s,;<>"'|]+@[^\s,;<>"'|]+\.[^\s,;<>"'|]+/g) || []).forEach(e=>{
+    const k = e.toLowerCase().replace(/[.)]+$/,'');
+    if(!seen.has(k)){ seen.add(k); out.push(k); }
+  });
+  return out;
+}
+function parseMappingPaste_(text, cnfs){
+  const valid = new Map((cnfs||[]).map(c=>[String(c.code).toLowerCase(), String(c.code)]));
+  const out = [], bad = [];
+  String(text||'').split(/\r?\n/).forEach(raw=>{
+    const line = raw.trim(); if(!line) return;
+    const emails = parseEmails_(line);
+    const rest = line.replace(/[^\s,;<>"'|]+@[^\s,;<>"'|]+/g,' ').replace(/^[\s|,;\t]+/,'');
+    const m = rest.match(/^([^\s|,;\t]+)\s*(.*)$/);
+    const code = m ? valid.get(m[1].toLowerCase()) : null;
+    const name = m ? m[2].replace(/[|,;\t]+/g,' ').replace(/\s+/g,' ').trim() : '';
+    if(!code){ if(emails.length) bad.push(line); return; }
+    if(!emails.length){ bad.push(line); return; }
+    out.push({cnfCode: code, employeeName: name, employeeEmail: emails.join(', ')});
+  });
+  return {rows: out, bad};
+}
+function edCfg_(){ return state.emailConfig || {}; }
+function edCnfs_(){
+  return (state.masters.cnfs||[]).filter(c=>c.status==='Active' && !isDemoCnf(c)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+}
+function edRecipients_(cnf){
+  const to = parseEmails_(cnf.email);
+  const mapped = (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(cnf.code)).flatMap(m=>parseEmails_(m.employeeEmail));
+  const def = parseEmails_(edCfg_().defaultCc);
+  const seen = new Set(to), cc = [];
+  mapped.concat(def).forEach(e=>{ if(!seen.has(e)){ seen.add(e); cc.push(e); } });
+  return {to, cc, nMapped: new Set(mapped).size};
+}
+function edState_(){
+  if(!state.ed) state.ed = {types:{body:true, cmp:true, var:true}, combine:true, sel:null, confirm:false, running:false, prog:'', log:null, testTo:''};
+  if(!state.ed.log){ const l = lsGet('edRun'); state.ed.log = l && l.log ? l.log : []; state.ed.lastAt = l && l.at || ''; }
+  return state.ed;
+}
+function edTargets_(){
+  const ed = edState_();
+  return edCnfs_().filter(c=>{
+    const r = edRecipients_(c);
+    return r.to.length && latestSubmissionFor(c.code) && (ed.sel===null || ed.sel.includes(String(c.code)));
+  });
+}
+function istStamp_(){
+  const d = new Date();
+  return fmtD(localDateISO(new Date(d.toLocaleString('en-US',{timeZone:'Asia/Kolkata'})))) + ' ' + d.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false}) + ' IST';
+}
+function EmailDashboardScreen(){
+  const ed = edState_(), cfg = edCfg_();
+  const keysOk = !!(cfg.ejsPublicKey && cfg.ejsService && cfg.ejsTemplate);
+  const eff = effectiveCompareRange(compareRange());
+  const cnfs = edCnfs_();
+  const selSet = new Set((ed.sel===null ? cnfs.map(c=>String(c.code)) : ed.sel));
+  const rowsInfo = cnfs.map(c=>{
+    const r = edRecipients_(c), sub = latestSubmissionFor(c.code);
+    const lg = (ed.log||[]).find(x=>String(x.code)===String(c.code));
+    return {c, r, sub, ok: !!(r.to.length && sub), lg};
+  });
+  const targets = rowsInfo.filter(x=>x.ok && selSet.has(String(x.c.code)));
+  const nReports = ['body','cmp','var'].filter(k=>ed.types[k]).length;
+  const nMails = targets.length * (ed.combine ? (nReports?1:0) : nReports);
+  const chk = (id, key, label, sub) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;flex:1;min-width:210px;">
+      <input type="checkbox" data-edtype="${key}" ${ed.types[key]?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${label}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${sub}</span></span></label>`;
+  const stCell = x => {
+    if(!x.r.to.length) return `<span style="color:var(--red);font-weight:600;">No CNF email</span>`;
+    if(!x.sub) return `<span style="color:var(--wheat-dim);">No submission</span>`;
+    if(x.lg) return x.lg.status==='Sent' ? `<span style="color:#1e8449;font-weight:700;">✓ Sent</span> <span style="font-size:11px;color:var(--ink-soft);">${escapeHtml(x.lg.at||'')}</span>` : x.lg.status==='Failed' ? `<span style="color:var(--red);font-weight:700;" title="${escapeHtml(x.lg.msg||'')}">✗ Failed</span>` : `<span style="color:var(--wheat-dim);">${escapeHtml(x.lg.status)}</span>`;
+    return `<span style="color:var(--ink-soft);">Ready</span>`;
+  };
+  return `
+  <div class="panel-card">
+    <h4>Email Dashboard — CNF-wise Reports</h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master), <b>Cc</b> = its mapped employees (Admin → Employee Mapping) + the Default CC List (Admin → Email Configuration). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
+    ${keysOk ? '' : `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px;">⚠ EmailJS keys are not set yet. Add them in <b>Admin → Email Configuration → Dashboard E-mail Sender</b>, then come back.</div>`}
+    <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      ${chk('', 'body', 'Email Body Report', 'Current stock of the CNF (batch-wise) · attaches its stock Excel')}
+      ${chk('', 'cmp', 'Comparison Report', `MFD comparison, ${fmtD(eff.from)} to ${fmtD(eff.to)} (period set in Export Centre) · attaches comparison Excel`)}
+      ${chk('', 'var', 'Variance Report', 'SAP vs physical mismatch with reasons · attaches mismatch Excel')}
+    </div>
+    <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="edCombine" ${ed.combine?'checked':''}> Send all selected reports together in one e-mail per CNF (untick = a separate e-mail for each report)</label>
+  </div>
+  <div class="panel-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+      <h4 style="margin:0;">Recipients <span style="font-family:var(--mono);font-weight:400;color:var(--wheat-dim);">(${targets.length} of ${cnfs.length} selected)</span></h4>
+      <div><button class="btn btn-ghost btn-sm" id="edAll">Select all</button> <button class="btn btn-ghost btn-sm" id="edNone">Clear</button></div>
+    </div>
+    <div class="tablewrap"><table class="dtable">
+      <thead><tr><th></th><th>CNF / CFA</th><th>To</th><th>Cc</th><th>Last stock</th><th>Status</th></tr></thead>
+      <tbody>${rowsInfo.map(x=>`<tr>
+        <td><input type="checkbox" data-edcnf="${escapeHtml(String(x.c.code))}" ${x.ok?'':'disabled'} ${x.ok&&selSet.has(String(x.c.code))?'checked':''}></td>
+        <td><b>${escapeHtml(x.c.name)}</b><br><span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(String(x.c.code))}</span></td>
+        <td style="font-size:12px;">${x.r.to.length ? escapeHtml(x.r.to.join(', ')) : '—'}</td>
+        <td style="font-size:12px;max-width:260px;" title="${escapeHtml(x.r.cc.join(', '))}">${x.r.cc.length ? escapeHtml(x.r.cc.slice(0,3).join(', ')) + (x.r.cc.length>3?` <span style="color:var(--wheat-dim);">+${x.r.cc.length-3} more</span>`:'') : '<span style="color:var(--wheat-dim);">—</span>'}</td>
+        <td style="font-size:12px;">${x.sub ? fmtD(x.sub.date) : '—'}</td>
+        <td style="font-size:12px;">${stCell(x)}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:18px;">No active CNFs.</td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <div class="panel-card">
+    <h4>Send</h4>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+      <input type="text" id="edTestTo" value="${escapeHtml(ed.testTo||'')}" placeholder="your@email — send a test copy here first" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
+      <button class="btn btn-dark btn-sm" id="edTest" ${ed.running||!keysOk?'disabled':''}>✉ Send Test (1st CNF only)</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      ${ed.confirm ? `<button class="btn btn-primary" id="edSendAll" ${ed.running?'disabled':''}>✔ Confirm — send ${nMails} e-mail${nMails===1?'':'s'} now</button><button class="btn btn-ghost" id="edCancel">Cancel</button>`
+        : `<button class="btn btn-primary" id="edGo" ${ed.running||!keysOk||!nMails?'disabled':''}>🚀 Send to ${targets.length} CNF${targets.length===1?'':'s'} (${nMails} e-mail${nMails===1?'':'s'})</button>`}
+      <span id="edProg" style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);">${escapeHtml(ed.prog||'')}</span>
+    </div>
+  </div>
+  ${(ed.log||[]).length ? `<div class="panel-card"><h4>Last Send Report <span style="font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${escapeHtml(ed.lastAt||'')}</span></h4>
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>CNF</th><th>Reports</th><th>Attachments</th><th>Status</th></tr></thead><tbody>
+    ${ed.log.map(l=>`<tr><td>${escapeHtml(l.name||'')} <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(String(l.code))}</span></td><td style="font-size:12px;">${escapeHtml(l.reports||'')}</td><td style="font-size:12px;">${l.atts||0}</td>
+      <td style="font-size:12px;">${l.status==='Sent'?'<span style="color:#1e8449;font-weight:700;">✓ Sent</span>':l.status==='Failed'?`<span style="color:var(--red);font-weight:700;">✗ Failed</span> ${escapeHtml(l.msg||'')}`:escapeHtml(l.status)} <span style="color:var(--wheat-dim);">${escapeHtml(l.at||'')}</span></td></tr>`).join('')}
+    </tbody></table></div></div>` : ''}`;
+}
+async function edBuild_(cnf, types, ctx){
+  const sections = [], atts = [], used = [], code = String(cnf.code), sub = latestSubmissionFor(code), XL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const add = async (name, wb)=>{ atts.push({name, data:'data:'+XL+';base64,'+arrayBufferToBase64(await wb.xlsx.writeBuffer())}); };
+  if(types.body){
+    const rows = allCurrentStockRows([code]);
+    if(rows.length){
+      sections.push(buildEmailStockHtml(rows, 'batch')); used.push('Email Body Report');
+      const dr = buildDetailedReportRows(sub);
+      const wb = await buildXlsxWorkbook({title:`${sub.cnfName} (${sub.cnfCode}) — Current Stock Report`, subtitle:`Stock date: ${fmtD(sub.date)} · Submission ID: ${sub.id}`, headers:dr.headers, rows:dr.rows, summaryRows:dr.summaryRows, statusColIndex:dr.statusColIndex});
+      await add(`${code}-stock-${fmtD(sub.date)}.xlsx`, wb);
+    }
+  }
+  if(types.cmp){
+    const inR = subsInRange(ctx.eff.from, ctx.eff.to, code);
+    if(inR.length){
+      const pool = state.submissions.filter(s=>String(s.cnfCode)===code);
+      const rep = buildComparisonReport(inR, ctx.eff.from, ctx.eff.to, pool, `${cnf.name} (${code})`, {baseline:ctx.sel.baseline, histOk:ctx.histOk});
+      const res = buildCmpEmailParts_(rep, {cnfCodes:new Set([code]), detail:'full', layout:'side', includeReview:false, baseline:ctx.sel.baseline});
+      if(res.stats.length){ sections.push(res.parts.join('<div style="height:10px;line-height:10px;">&nbsp;</div>')); used.push('Comparison Report'); }
+      if(rep.flagged){
+        const wb = await buildXlsxWorkbook({title:'Comparison Report — Unusual Changes Between Submissions', subtitle:`${cnf.name} (${code}) · ${fmtD(ctx.eff.from)} to ${fmtD(ctx.eff.to)}`, headers:rep.headers, rows:rep.rows, summaryRows:rep.summaryRows, statusColIndex:0, statusColors:CMP_SEVERITY_COLORS, cellStyleFn:rep.cellStyleFn, wrapCols:[8,9,14,15,16], extraSheets:rep.emailSheet?[rep.emailSheet]:[]});
+        await add(`${code}-comparison-${fmtD(ctx.eff.to)}.xlsx`, wb);
+      }
+    }
+  }
+  if(types.var){
+    const recs = varianceRecords_(allCurrentStockRows([code], true));
+    if(recs.length){
+      sections.push(buildVarianceEmailHtml_(recs)); used.push('Variance Report');
+      const wb = await buildVarianceWorkbook_([code]);
+      if(wb) await add(`${code}-sap-vs-physical-mismatch-${fmtD(todayISO())}.xlsx`, wb);
+    }
+  }
+  return {sections, atts, used};
+}
+async function edSendMail_(cfg, params){
+  const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({service_id:cfg.ejsService, template_id:cfg.ejsTemplate, user_id:cfg.ejsPublicKey, template_params:params})});
+  const t = await r.text();
+  if(!r.ok) throw new Error((t||('HTTP '+r.status)).slice(0,180));
+}
+async function edRun_(testTo){
+  const ed = edState_(), cfg = edCfg_();
+  if(ed.running) return;
+  const types = Object.assign({}, ed.types);
+  if(!types.body && !types.cmp && !types.var){ showToast('Select at least one report'); return; }
+  if(!cfg.ejsPublicKey || !cfg.ejsService || !cfg.ejsTemplate){ showToast('Add the EmailJS keys in Admin → Email Configuration first'); return; }
+  let targets = edTargets_();
+  if(testTo){ if(!parseEmails_(testTo).length){ showToast('Enter a valid test e-mail address'); return; } targets = targets.slice(0,1); }
+  if(!targets.length){ showToast('No CNF selected (needs a CNF e-mail and a stock submission)'); return; }
+  ed.running = true; ed.confirm = false; ed.log = []; ed.prog = 'Fetching latest data…'; render();
+  const setProg = t => { ed.prog = t; const el = document.getElementById('edProg'); if(el) el.textContent = t; };
+  const log = [];
+  try{
+    try{ const fresh = await refreshBeforeExport(); warnIfStale(fresh); }catch(e){}
+    const sel = compareRange(), eff = effectiveCompareRange(sel);
+    let histOk = true;
+    if(types.cmp){ setProg('Loading submission data for the comparison…'); try{ histOk = await loadHistoryForReport(); }catch(e){ histOk = false; } }
+    const ctx = {sel, eff, histOk};
+    const groups = ed.combine ? [types] : ['body','cmp','var'].filter(k=>types[k]).map(k=>({[k]:true}));
+    const TITLE = {body:'Email Body Report', cmp:'Comparison Report', var:'Variance Report'};
+    let n = 0;
+    for(const cnf of targets){
+      n++;
+      const rc = edRecipients_(cnf), code = String(cnf.code);
+      for(const g of groups){
+        setProg(`${n}/${targets.length} · ${cnf.name}…`);
+        const entry = {name:cnf.name, code, reports:'', atts:0, status:'', msg:'', at:''};
+        try{
+          const b = await edBuild_(cnf, g, ctx);
+          if(!b.sections.length){ entry.status = 'Skipped — nothing to report'; entry.reports = Object.keys(g).map(k=>TITLE[k]).join(', '); }
+          else{
+            entry.reports = b.used.join(', '); entry.atts = b.atts.length;
+            const body = `<div style="font-family:Calibri,Arial,sans-serif;font-size:13px;color:#1f2933;">`
+              + `<p style="margin:0 0 10px 0;">Dear ${escapeHtml(cnf.name)} team,</p>`
+              + `<p style="margin:0 0 12px 0;">Please find your ${escapeHtml(b.used.join(' / '))} below${b.atts.length?` (Excel attached)`:''}. Report date: <b>${fmtD(todayISO())}</b>.</p>`
+              + b.sections.join('<div style="height:14px;line-height:14px;">&nbsp;</div>')
+              + `<p style="margin:14px 0 0 0;color:#5d6d7e;font-size:11.5px;">Regards,<br>${escapeHtml(cfg.senderName || 'Ganesh Consumer — Stock Team')}</p></div>`;
+            const subjName = ed.combine ? 'Stock Reports' : TITLE[Object.keys(g)[0]];
+            const p = {to_email: testTo ? parseEmails_(testTo).join(',') : rc.to.join(','), cc_email: testTo ? '' : rc.cc.join(','),
+              subject: `${testTo?'[TEST] ':''}${subjName} — ${cnf.name} (${code}) — ${fmtD(todayISO())}`, html_body: body,
+              from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
+            for(let i=1;i<=3;i++){ p['attach'+i] = b.atts[i-1] ? b.atts[i-1].data : ''; p['attach'+i+'_name'] = b.atts[i-1] ? b.atts[i-1].name : ''; }
+            await edSendMail_(cfg, p);
+            entry.status = 'Sent';
+          }
+        }catch(e){ entry.status = 'Failed'; entry.msg = (e && e.message) || String(e); }
+        entry.at = istStamp_(); log.push(entry);
+        await new Promise(r=>setTimeout(r, 700));
+      }
+    }
+  }catch(e){ log.push({name:'—', code:'', reports:'', atts:0, status:'Failed', msg:(e&&e.message)||String(e), at:istStamp_()}); }
+  ed.running = false; ed.log = log; ed.lastAt = istStamp_() + (testTo ? ' (test)' : '');
+  const sent = log.filter(l=>l.status==='Sent').length, failed = log.filter(l=>l.status==='Failed').length;
+  ed.prog = `Done — ${sent} sent, ${failed} failed, ${log.length-sent-failed} skipped.`;
+  if(!testTo) lsSet('edRun', {at:ed.lastAt, log});
+  showToast(ed.prog); render();
+}
+function bindEmailDash_(){
+  const ed = edState_();
+  document.querySelectorAll('[data-edtype]').forEach(el=>el.onchange = ()=>{ ed.types[el.dataset.edtype] = el.checked; ed.confirm = false; render(); });
+  const cb = document.getElementById('edCombine'); if(cb) cb.onchange = ()=>{ ed.combine = cb.checked; ed.confirm = false; render(); };
+  document.querySelectorAll('[data-edcnf]').forEach(el=>el.onchange = ()=>{
+    const cur = new Set(ed.sel===null ? edCnfs_().filter(c=>edRecipients_(c).to.length && latestSubmissionFor(c.code)).map(c=>String(c.code)) : ed.sel);
+    if(el.checked) cur.add(el.dataset.edcnf); else cur.delete(el.dataset.edcnf);
+    ed.sel = [...cur]; ed.confirm = false; render();
+  });
+  const all = document.getElementById('edAll'); if(all) all.onclick = ()=>{ ed.sel = null; ed.confirm = false; render(); };
+  const none = document.getElementById('edNone'); if(none) none.onclick = ()=>{ ed.sel = []; ed.confirm = false; render(); };
+  const tt = document.getElementById('edTestTo'); if(tt) tt.oninput = ()=>{ ed.testTo = tt.value; };
+  const test = document.getElementById('edTest'); if(test) test.onclick = ()=>edRun_(ed.testTo || '');
+  const go = document.getElementById('edGo'); if(go) go.onclick = ()=>{ ed.confirm = true; render(); };
+  const cancel = document.getElementById('edCancel'); if(cancel) cancel.onclick = ()=>{ ed.confirm = false; render(); };
+  const sa = document.getElementById('edSendAll'); if(sa) sa.onclick = ()=>edRun_('');
+}
+
 async function broadcastReportsToAllCnfs(onProgress){
   const activeCnfs = state.masters.cnfs.filter(c=>c.status==='Active' && !isDemoCnf(c));
   const targets = activeCnfs.map(c=>({cnf:c, sub: latestSubmissionFor(c.code)})).filter(t=>t.sub);
@@ -9224,8 +9482,14 @@ function buildVarianceEmailHtml_(recs){
   return hardenEmailHtml_(h);
 }
 async function downloadVarianceXlsx_(){
-  const rows = varRepRows_(), recs = varianceRecords_(rows);
-  if(!recs.length){ showToast('No mismatch found for the selected CNFs'); return false; }
+  const wb = await buildVarianceWorkbook_();
+  if(!wb){ showToast('No mismatch found for the selected CNFs'); return false; }
+  await downloadRealXlsx(`cnf-sap-vs-physical-mismatch-${fmtD(todayISO())}`, wb);
+  return true;
+}
+async function buildVarianceWorkbook_(codes){
+  const rows = allCurrentStockRows(codes || varRepCnfCodes_(), true), recs = varianceRecords_(rows);
+  if(!recs.length) return null;
   const ranked = varRanked_(recs), fm = n=>Math.round(n*100)/100, sb = varSubtotals_(recs);
   const headers = ['Rank','CNF Name','CNF Code','Products with Mismatch','Total Mismatch (kg)','Short (kg)','Damage (kg)','Excess (kg)','Different Product (kg)','Net (Physical − SAP) kg','Products without Reason','Priority'];
   const kt = (g,k)=>g.sb.t[k].n ? fm(g.sb.t[k].kg) : 0;
@@ -9262,8 +9526,7 @@ async function downloadVarianceXlsx_(){
     headers, rows:dataRows, cellStyleFn, dataSheetName:'CNF-wise Mismatch', colWidths:[7,28,10,14,16,12,12,12,18,18,16,20],
     summaryRows: varianceSummaryRows_(rows), extraSheets:[det].concat(varianceSheets_(rows))
   });
-  await downloadRealXlsx(`cnf-sap-vs-physical-mismatch-${fmtD(todayISO())}`, wb);
-  return true;
+  return wb;
 }
 function VarianceReportCard_(){
   const cnfs = state.masters.cnfs.filter(c=>latestSubmissionFor(c.code)).slice().sort((a,b)=>(isDemoCnf(a)-isDemoCnf(b))||String(a.name).localeCompare(String(b.name)));
@@ -10229,6 +10492,23 @@ function bindGlobal(){
     state.employeeMappings.push({cnfCode: state.masters.cnfs[0] ? state.masters.cnfs[0].code : '', employeeName:'', employeeEmail:''});
     render();
   };
+  const btnPasteMap = document.getElementById('btnPasteMap');
+  if(btnPasteMap) btnPasteMap.onclick = ()=>{
+    const msg = document.getElementById('mapPasteMsg');
+    const r = parseMappingPaste_(document.getElementById('mapPaste').value, state.masters.cnfs);
+    if(!r.rows.length){ msg.textContent = 'Nothing to add — each line needs a valid CNF code and at least one e-mail.' + (r.bad.length?` (${r.bad.length} line(s) skipped)`:''); return; }
+    const mode = (document.querySelector('input[name=mapMode]:checked')||{}).value;
+    let list = mode==='replace' ? [] : state.employeeMappings.slice();
+    r.rows.forEach(n=>{
+      const i = list.findIndex(o=>String(o.cnfCode)===n.cnfCode && String(o.employeeName||'').trim().toLowerCase()===n.employeeName.toLowerCase());
+      if(i>-1) list[i] = n; else list.push(n);
+    });
+    state.employeeMappings = list;
+    showToast(`✓ ${r.rows.length} mapping line(s) applied${r.bad.length?`, ${r.bad.length} skipped`:''} — click Save Mappings`);
+    render();
+  };
+  const btnMapToText = document.getElementById('btnMapToText');
+  if(btnMapToText) btnMapToText.onclick = ()=>{ document.getElementById('mapPaste').value = (state.employeeMappings||[]).map(m=>`${m.cnfCode} | ${m.employeeName||''} | ${m.employeeEmail||''}`).join('\n'); };
   const btnSaveMappings = document.getElementById('btnSaveMappings');
   if(btnSaveMappings) btnSaveMappings.onclick = async ()=>{
     btnSaveMappings.disabled = true; btnSaveMappings.textContent = 'Saving…';
@@ -10279,6 +10559,7 @@ function bindGlobal(){
     const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
     const cfg = Object.assign({}, state.emailConfig, {
       senderName: val('cfgSenderName'), senderEmail: val('cfgSenderEmail'), replyTo: val('cfgReplyTo'), defaultCc: val('cfgDefaultCc'),
+      ejsPublicKey: val('cfgEjsPublic').trim(), ejsService: val('cfgEjsService').trim(), ejsTemplate: val('cfgEjsTemplate').trim(),
       overdueSubject: val('cfgOverdueSubject'), overdueBody: val('cfgOverdueBody'),
       ageingSubject: val('cfgAgeingSubject'), ageingBody: val('cfgAgeingBody'),
       safetySubject: val('cfgSafetySubject'), safetyBody: val('cfgSafetyBody'),
@@ -10888,7 +11169,9 @@ function bindGlobal(){
     if(state.misScreen==='export' && state.autoRecent!==false && state.misFilters.cnfs==='ALL'){ const r = recentCnfCodes_(); if(r.length && r.length < (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).length) state.misFilters.cnfs = r; }
     render();
     if(state.misScreen==='emaillog'){ await loadEmailLog(); render(); }
+    if(state.misScreen==='emaildash'){ try{ await Promise.all([loadEmailConfig(), loadEmployeeMappings()]); }catch(e){} render(); }
   });
+  if(state.misScreen==='emaildash') bindEmailDash_();
   const btnNavToggle = document.getElementById('btnNavToggle');
   if(btnNavToggle) btnNavToggle.onclick = ()=>{ state.sideOpen = !state.sideOpen; render(); };
   const navOverlay = document.getElementById('navOverlay');
