@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.181';
+const APP_VERSION = '2026-12-29.182';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7193,10 +7193,14 @@ function edQuotaErr_(status, text){ return [402,403,426].includes(status) || /li
 // One call to the EmailJS API. A template ID that is "not found" is usually an I / l mix-up or a missing "template_" prefix:
 // the look-alike variants are tried once and the one that works is remembered.
 function edTplVariants_(t){
-  const set = new Set([t]), out = [t], add = x=>{ if(!set.has(x)){ set.add(x); out.push(x); } };
-  const sw = x=>x.replace(/[lI]/g, c=>c==='l'?'I':'l');
-  [t, sw(t)].forEach(x=>{ add(x); if(!/^template_/i.test(x)) add('template_'+x); });
-  return out;
+  // look-alike letters: l / I / 1  and  O / 0  — every combination (at most 24 are tried), with and without the "template_" prefix
+  const sets = {l:'lI1', I:'lI1', '1':'lI1', O:'O0', '0':'O0'};
+  let combos = [''];
+  for(const ch of String(t)){ const opts = sets[ch] || ch; const next = []; combos.forEach(c=>{ for(const o of opts) next.push(c+o); }); combos = next; if(combos.length>12) break; }
+  const out = [t]; const add = x=>{ if(!out.includes(x)) out.push(x); };
+  combos.forEach(add);
+  if(!/^template_/i.test(t)) combos.forEach(c=>add('template_'+c));
+  return out.slice(0,24);
 }
 async function edEjsPost_(a, params){
   const post = async tpl => { const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
