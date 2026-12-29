@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.202';
+const APP_VERSION = '2026-12-29.203';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7175,11 +7175,18 @@ function edState_(){
   if(!state.ed.log){ const l = lsGet('edRun'); state.ed.log = l && l.log ? l.log : []; state.ed.lastAt = l && l.at || ''; state.ed.runId = l && l.runId || ''; }
   return state.ed;
 }
+// Default tick-set of the Email Dashboard: the CNFs that submitted recently (same setting as Export Centre); all CNFs if none/off.
+function edRecentCodes_(){ const r = new Set(recentCnfCodes_().map(String)); return edCnfs_().map(c=>String(c.code)).filter(k=>r.has(k)); }
+function edSelCodes_(){
+  const ed = edState_(); if(ed.sel!==null) return ed.sel;
+  if(state.autoRecent!==false){ const r = edRecentCodes_(); if(r.length) return r; }
+  return edCnfs_().map(c=>String(c.code));
+}
 function edTargets_(){
   const ed = edState_();
   return edCnfs_().filter(c=>{
     const r = edRecipients_(c);
-    return r.to.length && latestSubmissionFor(c.code) && (ed.sel===null || ed.sel.includes(String(c.code)));
+    return r.to.length && latestSubmissionFor(c.code) && edSelCodes_().includes(String(c.code));
   });
 }
 function istStamp_(){
@@ -7211,7 +7218,7 @@ function EmailDashboardScreen(){
   const keysOk = edKeysOk_(cfg);
   const eff = effectiveCompareRange(compareRange());
   const cnfs = edCnfs_();
-  const selSet = new Set((ed.sel===null ? cnfs.map(c=>String(c.code)) : ed.sel));
+  const selSet = new Set(edSelCodes_()), recentSet = new Set(edRecentCodes_()), nDays = Number(state.recentDays)||7;
   const rowsInfo = cnfs.map(c=>{
     const r = edRecipients_(c), sub = latestSubmissionFor(c.code);
     const lg = (ed.log||[]).find(x=>String(x.code)===String(c.code));
@@ -7247,7 +7254,11 @@ function EmailDashboardScreen(){
   <div class="panel-card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
       <h4 style="margin:0;">Recipients <span style="font-family:var(--mono);font-weight:400;color:var(--wheat-dim);">(${targets.length} of ${cnfs.length} selected)</span></h4>
-      <div><button class="btn btn-ghost btn-sm" id="edAll">Select all</button> <button class="btn btn-ghost btn-sm" id="edNone">Clear</button></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" id="edRecent" ${recentSet.size?'':'disabled'}>⚡ Select recently submitted (${recentSet.size})</button>
+        <label style="font-size:12px;display:flex;align-items:center;gap:5px;">last <select id="edRecentDays" style="width:auto;padding:4px 6px;">${[3,7,10,15,30,60].map(d=>`<option value="${d}" ${d===nDays?'selected':''}>${d} days</option>`).join('')}</select></label>
+        <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="edAutoRecent" ${state.autoRecent!==false?'checked':''}> Auto-tick them</label>
+        <button class="btn btn-ghost btn-sm" id="edAll">Select all</button> <button class="btn btn-ghost btn-sm" id="edNone">Clear</button></div>
     </div>
     <div class="tablewrap"><table class="dtable">
       <thead><tr><th></th><th>CNF / CFA</th><th>To</th><th>Cc</th><th>Last stock</th><th>Status</th></tr></thead>
@@ -7876,11 +7887,14 @@ function bindEmailDash_(){
   const al = document.getElementById('edAsLink'); if(al) al.onchange = ()=>{ ed.asLink = al.checked; ed.confirm = false; render(); };
   const cb = document.getElementById('edCombine'); if(cb) cb.onchange = ()=>{ ed.combine = cb.checked; ed.confirm = false; render(); };
   document.querySelectorAll('[data-edcnf]').forEach(el=>el.onchange = ()=>{
-    const cur = new Set(ed.sel===null ? edCnfs_().filter(c=>edRecipients_(c).to.length && latestSubmissionFor(c.code)).map(c=>String(c.code)) : ed.sel);
+    const cur = new Set(edSelCodes_());
     if(el.checked) cur.add(el.dataset.edcnf); else cur.delete(el.dataset.edcnf);
     ed.sel = [...cur]; ed.confirm = false; render();
   });
-  const all = document.getElementById('edAll'); if(all) all.onclick = ()=>{ ed.sel = null; ed.confirm = false; render(); };
+  const all = document.getElementById('edAll'); if(all) all.onclick = ()=>{ ed.sel = edCnfs_().map(c=>String(c.code)); ed.confirm = false; render(); };
+  const er = document.getElementById('edRecent'); if(er) er.onclick = ()=>{ ed.sel = edRecentCodes_(); ed.confirm = false; render(); };
+  const erd = document.getElementById('edRecentDays'); if(erd) erd.onchange = ()=>{ state.recentDays = Number(erd.value)||7; if(state.autoRecent!==false) ed.sel = null; ed.confirm = false; render(); };
+  const ear = document.getElementById('edAutoRecent'); if(ear) ear.onchange = ()=>{ state.autoRecent = ear.checked; ed.sel = null; ed.confirm = false; render(); };
   const none = document.getElementById('edNone'); if(none) none.onclick = ()=>{ ed.sel = []; ed.confirm = false; render(); };
   const tt = document.getElementById('edTestTo'); if(tt) tt.oninput = ()=>{ ed.testTo = tt.value; };
   document.querySelectorAll('[data-edvia]').forEach(el=>el.onchange=()=>{ if(el.checked){ ed.via = el.value; lsSet('edVia', el.value); ed.confirm = false; render(); } });
