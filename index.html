@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.203';
+const APP_VERSION = '2026-12-29.205';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7148,6 +7148,11 @@ function bindTokLock_(){
 // Sender chosen next to the Send button (EmailJS / Brevo). Remembered in this browser; starts from Admin's "Manual mails" setting.
 function edVia_(){ const ed = edState_(); if(!ed.via){ const v = lsGet('edVia'); ed.via = (v==='brevo'||v==='emailjs') ? v : ((state.emailConfig||{}).manualVia==='brevo' ? 'brevo' : 'emailjs'); } return ed.via; }
 function edCfgSend_(){ return Object.assign({}, state.emailConfig||{}, {manualVia: edVia_()}); }
+// Subject for every CNF mail: "CNF 3132 – SODEPUR | Stock & Ageing Report" (code + short name first, short)
+function mailSubject_(cnf, label){
+  const nm = String(cnf.name||'').replace(/^\s*(c\s*&\s*f|cnf|cfa)\b[\s.\-–:]*/i,'').trim() || String(cnf.name||'');
+  return `CNF ${String(cnf.code).trim()} – ${nm} | ${label}`;
+}
 function edCfg_(){ return state.emailConfig || {}; }
 const ED_ALWAYS_CC = 'mis.support@ganeshconsumer.com';
 const ED_SENDER_NAME = 'Ganesh Consumer Products Ltd';   // the sender name on every mail — fixed
@@ -7246,7 +7251,7 @@ function EmailDashboardScreen(){
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${chk('', 'body', 'Email Body Report', 'CNF Current Stock & Ageing Status mail · attaches that CNF\'s own stock export Excel (orders filled if the Orders file is loaded)')}
       ${chk('', 'cmp', 'Comparison Report', `MFD comparison, ${fmtD(eff.from)} to ${fmtD(eff.to)} (period set in Export Centre) · attaches comparison Excel`)}
-      ${chk('', 'var', 'Variance Report', 'SAP vs physical mismatch with reasons · attaches mismatch Excel')}
+      ${chk('', 'var', 'Stock Gap Report', 'SAP vs physical mismatch with reasons · attaches mismatch Excel')}
     </div>
     <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;margin-bottom:6px;"><input type="checkbox" id="edAsLink" ${edAsLink_()?'checked':''}> Send the Excel as a <b>download link</b> inside the mail (untick to attach the file instead — works with Brevo, or a paid EmailJS plan)</label>
     <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="edCombine" ${ed.combine?'checked':''}> Send all selected reports together in one e-mail per CNF (untick = a separate e-mail for each report)</label>
@@ -7333,7 +7338,7 @@ async function edBuild_(cnf, types, ctx){
   if(types.var){
     const recs = varianceRecords_(allCurrentStockRows([code], true));
     if(recs.length){
-      sections.push(buildVarianceEmailHtml_(recs)); used.push('Variance Report');
+      sections.push(buildVarianceEmailHtml_(recs)); used.push('Stock Gap Report');
       const wb = await buildVarianceWorkbook_([code]);
       if(wb) await add(`${code}-stock-gap-report-${fmtD(todayISO())}.xlsx`, wb, 'Download Stock Gap Report (Excel)');
     }
@@ -7518,7 +7523,7 @@ async function edRun_(testTo){
     if(types.cmp){ setProg('Loading submission data for the comparison…'); try{ histOk = await loadHistoryForReport(); }catch(e){ histOk = false; } }
     const ctx = {sel, eff, histOk};
     const groups = ed.combine ? [types] : ['body','cmp','var'].filter(k=>types[k]).map(k=>({[k]:true}));
-    const TITLE = {body:'Email Body Report', cmp:'Comparison Report', var:'Variance Report'};
+    const TITLE = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report'};
     let n = 0;
     for(const cnf of targets){
       n++;
@@ -7548,9 +7553,9 @@ async function edRun_(testTo){
               + `<p style="margin:0 0 12px 0;">${g.body ? (linksHtml ? 'Please download the detail report (Excel) using the button below, and find the summary under it' : 'Please find the attached file for the detail report') : 'Please find the '+escapeHtml(b.used.join(' / '))+' below'}${g.body && !linksHtml && !b.atts.length ? ' below' : ''}.</p>`
               + linksHtml + b.sections.join('<div style="height:14px;line-height:14px;">&nbsp;</div>')
               + ED_FOOTER + `</div>`;
-            const subjName = g.body ? 'CNF Current Stock & Ageing Status – Based on App Submission' : (ed.combine ? 'Stock Reports' : TITLE[Object.keys(g)[0]]);
+            const subjName = g.body ? 'Stock & Ageing Report' : (ed.combine ? 'Stock Reports' : ({cmp:'MFD Comparison Report', var:'Stock Gap Report'})[Object.keys(g)[0]]);
             const p = {to_email: testTo ? parseEmails_(testTo).join(',') : rc.to.join(','), cc_email: testTo ? '' : rc.cc.join(','),
-              subject: `${testTo?'[TEST] ':''}${subjName} — ${cnf.name} (${code}) — ${fmtD(todayISO())}`, html_body: body,
+              subject: `${testTo?'[TEST] ':''}${mailSubject_(cnf, subjName)}`, html_body: body,
               from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
             for(let i=1;i<=3;i++){ p['attach'+i] = b.atts[i-1] ? b.atts[i-1].data : ''; p['attach'+i+'_name'] = b.atts[i-1] ? b.atts[i-1].name : ''; }
             entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Email Dashboard — '+entry.reports, cnf_code:code, cnf_name:cnf.name});
@@ -9490,7 +9495,7 @@ function varChipHtml_(reason, diff){
 function varianceSheets_(rows){
   const recs = varianceRecords_(rows);
   if(!recs.length) return [];
-  const sh = {name:'Variance Report', title:'SAP Stock vs Physical Stock Mismatch', subtitle:'Grouped by type with subtotals · mismatch = Physical Stock − SAP Stock (negative = short)',
+  const sh = {name:'Stock Gap Report', title:'SAP Stock vs Physical Stock Mismatch', subtitle:'Grouped by type with subtotals · mismatch = Physical Stock − SAP Stock (negative = short)',
     headers:['CNF Name','CNF Code','Product Code','Product Name','Category','SAP Stock (kg)','Physical Stock (kg)','Mismatch (kg)','Type','Reason'],
     widths:[26,10,12,40,14,12,12,13,20,60], wrapCols:[9], rows:[], styles:[]};
   const push = (row, st)=>{ sh.rows.push(row); sh.styles.push(st||null); };
