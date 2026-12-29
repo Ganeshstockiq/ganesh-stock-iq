@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.194';
+const APP_VERSION = '2026-12-29.197';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7121,6 +7121,9 @@ function bindTokLock_(){
   }
   const rl = document.getElementById('tokRelock'); if(rl) rl.onclick = e=>{ e.preventDefault(); cfgDraft_(); TOK_UNLOCKED_ = false; render(); };
 }
+// Sender chosen next to the Send button (EmailJS / Brevo). Remembered in this browser; starts from Admin's "Manual mails" setting.
+function edVia_(){ const ed = edState_(); if(!ed.via){ const v = lsGet('edVia'); ed.via = (v==='brevo'||v==='emailjs') ? v : ((state.emailConfig||{}).manualVia==='brevo' ? 'brevo' : 'emailjs'); } return ed.via; }
+function edCfgSend_(){ return Object.assign({}, state.emailConfig||{}, {manualVia: edVia_()}); }
 function edCfg_(){ return state.emailConfig || {}; }
 const ED_ALWAYS_CC = 'mis.support@ganeshconsumer.com';
 const ED_SENDER_NAME = 'Ganesh Consumer Products Ltd';   // the sender name on every mail — fixed
@@ -7187,7 +7190,7 @@ function EmailDashboardScreen(){
     <h4>Email Dashboard — CNF-wise Reports</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master), <b>Cc</b> = its mapped employees (Admin → Employee Mapping) + the Default CC List (Admin → Email Configuration). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
     ${keysOk ? '' : `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px;">⚠ Mail sender is not set up yet. Add the Brevo token (or EmailJS keys) in <b>Admin → Email Configuration → Dashboard E-mail Sender</b>, then come back.</div>`}
-    <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · via <b>${cfg.manualVia==='brevo'?'Brevo':'EmailJS'}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
+    <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · via <b>${edVia_()==='brevo'?'Brevo':'EmailJS'}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${chk('', 'body', 'Email Body Report', 'CNF Current Stock & Ageing Status mail · attaches that CNF\'s own stock export Excel (orders filled if the Orders file is loaded)')}
       ${chk('', 'cmp', 'Comparison Report', `MFD comparison, ${fmtD(eff.from)} to ${fmtD(eff.to)} (period set in Export Centre) · attaches comparison Excel`)}
@@ -7214,6 +7217,9 @@ function EmailDashboardScreen(){
   </div>
   <div class="panel-card">
     <h4>Send</h4>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:14px;">
+      ${[['emailjs','EmailJS','From mis.support@ganeshconsumer.com · sender name = Outlook mailbox name · free plan: 50 KB per mail — a mail above 49 KB is sent through Brevo automatically · 200 mails / month per account'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' · mail is sent exactly as designed — no size compromise · 300 mails / day']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1.5px solid ${edVia_()===v?'var(--wheat,#cc8f3f)':'var(--line)'};border-radius:12px;padding:10px 14px;cursor:${ed.running?'default':'pointer'};${edVia_()===v?'background:rgba(204,143,63,.10);':''}"><input type="radio" name="edVia" data-edvia value="${v}" ${edVia_()===v?'checked':''} ${ed.running?'disabled':''} style="margin-top:3px;"><span><b style="font-size:13.5px;">Send with ${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);line-height:1.5;">${d}</span></span></label>`).join('')}
+    </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
       <input type="text" id="edTestTo" value="${escapeHtml(ed.testTo||'')}" placeholder="your@email — send a test copy here first" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
       <button class="btn btn-dark btn-sm" id="edTest" ${ed.running||!keysOk?'disabled':''}>✉ Send Test (1st CNF only)</button>
@@ -7348,12 +7354,40 @@ async function edEjsPost_(a, params){
   }
   return res;
 }
+// EmailJS free plan rejects a mail whose variables exceed 50 KB. The report HTML is lossless-shrunk to fit:
+// 1) trim repeated font strings and blank space, 2) move repeated inline styles into one <style> block (classes).
+const EJS_MAX_BYTES_ = 47000;
+const EJS_AUTO_BREVO_BYTES_ = 49*1024;   // a mail above 49 KB goes through Brevo automatically
+function ejsBytes_(o){ try{ return new TextEncoder().encode(JSON.stringify(o)).length; }catch(e){ return JSON.stringify(o).length; } }
+function shrinkMailHtml_(h){
+  h = String(h||'').replace(/<!--[^]*?-->/g,'').replace(/>\s+</g,'><').replace(/ face="Calibri, Arial, sans-serif"/g,' face="Calibri"').replace(/font-family:Calibri,Arial,sans-serif;/g,'font-family:Calibri,Arial;');
+  return h;
+}
+function classifyMailStyles_(h){
+  const cnt = new Map();
+  (h.match(/<[a-zA-Z][^>]*>/g)||[]).forEach(tag=>{ if(/\sclass=/.test(tag)) return; const m = tag.match(/\sstyle="([^"]{36,})"/); if(m) cnt.set(m[1], (cnt.get(m[1])||0)+1); });
+  const map = new Map(); let n = 0, css = '';
+  [...cnt.entries()].filter(([k,v])=>v>=2).sort((a,b)=>b[0].length*b[1]-a[0].length*a[1]).forEach(([k])=>{ const c = 'm'+(n++).toString(36); map.set(k,c); css += '.'+c+'{'+k.replace(/&quot;/g,"'")+'}'; });
+  if(!map.size) return h;
+  const out = h.replace(/<[a-zA-Z][^>]*>/g, tag=>{ if(/\sclass=/.test(tag)) return tag; return tag.replace(/\sstyle="([^"]{36,})"/, (m0,st)=>map.has(st) ? ' class="'+map.get(st)+'"' : m0); });
+  return '<style>'+css+'</style>'+out;
+}
+function fitForEmailJs_(params){
+  if(ejsBytes_(params) <= EJS_MAX_BYTES_) return params;
+  const q = Object.assign({}, params); q.html_body = shrinkMailHtml_(q.html_body);
+  if(ejsBytes_(q) > EJS_MAX_BYTES_) q.html_body = classifyMailStyles_(q.html_body);
+  return q;
+}
 async function edSendMail_(cfg, params){
   if(cfg.manualVia==='brevo'){                                    // Admin chose "Brevo" for manual mails
     if(!cfg.brevoToken) throw new Error('Brevo is selected but the Mail secret token is not set (Admin → Email Configuration)');
     await edSendBrevo_(cfg, params); return 'Brevo';
   }
   const accs = edAccounts_(cfg);
+  if(ejsBytes_(params) > EJS_AUTO_BREVO_BYTES_ && cfg.brevoToken){       // too big for EmailJS free plan — Brevo sends the full, uncompacted mail
+    await edSendBrevo_(cfg, params); return 'Brevo (large mail)';
+  }
+  params = fitForEmailJs_(params);                                          // only if Brevo is not set up: compact instead of failing
   if(!accs.length){
     throw new Error('No EmailJS account is set up (Admin → Email Configuration → Advanced)');
   }
@@ -7380,7 +7414,7 @@ async function edSendMail_(cfg, params){
   throw new Error('All EmailJS accounts have reached their limit. ' + (lastErr?lastErr.message:''));
 }
 async function edRun_(testTo){
-  const ed = edState_(), cfg = edCfg_();
+  const ed = edState_(), cfg = edCfgSend_();
   if(ed.running) return;
   const types = Object.assign({}, ed.types);
   if(!types.body && !types.cmp && !types.var){ showToast('Select at least one report'); return; }
@@ -7727,7 +7761,7 @@ function monCard_(){
   </div>`;
 }
 async function monRun_(testTo){
-  const ed = edState_(), m = ed.mon, cfg = edCfg_();
+  const ed = edState_(), m = ed.mon, cfg = edCfgSend_();
   if(m.running) return;
   if(!edKeysOk_(cfg)){ showToast('Set up the mail sender first'); return; }
   let list = monPending_().filter(x=>x.pending && x.hasMail);
@@ -7775,6 +7809,7 @@ function bindEmailDash_(){
   const all = document.getElementById('edAll'); if(all) all.onclick = ()=>{ ed.sel = null; ed.confirm = false; render(); };
   const none = document.getElementById('edNone'); if(none) none.onclick = ()=>{ ed.sel = []; ed.confirm = false; render(); };
   const tt = document.getElementById('edTestTo'); if(tt) tt.oninput = ()=>{ ed.testTo = tt.value; };
+  document.querySelectorAll('[data-edvia]').forEach(el=>el.onchange=()=>{ if(el.checked){ ed.via = el.value; lsSet('edVia', el.value); ed.confirm = false; render(); } });
   const test = document.getElementById('edTest'); if(test) test.onclick = ()=>edRun_(ed.testTo || '');
   const go = document.getElementById('edGo'); if(go) go.onclick = ()=>{ ed.confirm = true; render(); };
   const cancel = document.getElementById('edCancel'); if(cancel) cancel.onclick = ()=>{ ed.confirm = false; render(); };
