@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.186';
+const APP_VERSION = '2026-12-29.189';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4344,6 +4344,18 @@ function EmployeeMappingScreen(){
     <div id="mapPasteMsg" style="margin-top:8px;font-size:12px;color:var(--ink-soft);"></div>
   </div>
   <div class="panel-card">
+    <h4>Import CC List — CNF-wise (Excel / CSV)</h4>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">One row per CNF, all CC e-mails in one cell separated by commas. The same e-mail can be written against any number of CNFs — that person is CC'd on every one of those CNFs' mails.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <button class="btn btn-ghost btn-sm" id="btnMapDl">⬇ Download CNF-wise sheet</button>
+      <label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;">⬆ Choose file<input type="file" id="mapFile" accept=".xlsx,.xls,.csv" style="display:none;"></label>
+    </div>
+    <div style="margin-top:10px;display:grid;gap:6px;">
+      ${[['update','Update','CNFs in the file get exactly the e-mails written in the file. CNFs not in the file, and blank cells, stay as they are.'],['add','Add only','Keep everything already saved; just add the new e-mails from the file.'],['replace','Replace all','Delete every existing mapping first, then load the file.']].map(([v,t,d],i)=>`<label style="display:flex;gap:9px;align-items:flex-start;font-size:12.5px;cursor:pointer;"><input type="radio" name="mapImpMode" value="${v}" ${i===0?'checked':''} style="margin-top:3px;"><span><b>${t}</b> — <span style="color:var(--ink-soft);">${d}</span></span></label>`).join('')}
+    </div>
+    <div id="mapImpMsg" style="margin-top:10px;font-size:12px;color:var(--ink-soft);line-height:1.6;"></div>
+  </div>
+  <div class="panel-card">
     <h4>Send Overdue Reminders</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">Manually trigger the overdue-stock check right now — an email goes to each overdue CNF (from its Email in CNF Master) plus its mapped employee(s) above. For this to run automatically every day without anyone clicking anything, open the Google Sheet → <b>⚡ CFA Stock Audit</b> menu → <b>Enable daily automatic overdue check</b> (one-time setup).</p>
     <button class="btn btn-primary btn-sm" id="btnSendOverdueNow" ${state.backendConnected?'':'disabled title="Connect a backend first"'}>✉ Send Overdue Reminders Now</button>
@@ -4366,7 +4378,8 @@ function EmailConfigScreen(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:2px;">
         <div style="font-weight:800;font-size:14px;">${o.title}</div>${tog(o.enabledKey, 'Send automatically', !!o.dflt)}
       </div>
-      <div style="color:var(--ink-soft);font-size:12px;margin-bottom:10px;">${o.when}</div>
+      <div style="color:var(--ink-soft);font-size:12px;margin-bottom:${o.note?'4':'10'}px;">${o.when}</div>
+      ${o.note?`<div style="font-size:11.5px;color:#8a5a00;background:#fff4e0;border-radius:6px;padding:5px 9px;margin-bottom:10px;">${o.note}</div>`:''}
       <div class="formgrid" style="grid-template-columns:1fr;gap:10px;"><div class="fg"><label>Subject</label><input type="text" id="${o.subId}" value="${E(o.sub)}"></div>
       <div class="fg"><label>Message</label><textarea id="${o.bodyId}" rows="${o.rows||5}" style="width:100%;">${E(o.body)}</textarea>
         <div style="font-family:var(--mono);font-size:10.5px;color:var(--wheat-dim);margin-top:4px;">Fill-in words: ${o.ph.map(p=>`{${p}}`).join(', ')}${o.fmt?' · <b>**bold**</b> · [link text](https://…)':''}</div></div></div>
@@ -4395,6 +4408,22 @@ function EmailConfigScreen(){
   </div>
 
   <div class="panel-card">
+    <h4>How e-mails are sent</h4>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 12px;line-height:1.6;">Automatic mails go out through <b>Brevo</b>. For mails you send by clicking a button, choose the sender below. Click <b>Save</b> after changing it.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;">
+      <div style="border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-left:5px solid #2f7de1;background:linear-gradient(135deg,#2f7de118,transparent 60%);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b style="font-size:13.5px;">Automatic mails</b><span style="font-size:11px;font-weight:800;color:#2f7de1;border:1px solid #2f7de166;background:#2f7de11a;border-radius:99px;padding:3px 10px;">Brevo</span></div>
+        <div style="font-size:12px;color:var(--ink-soft);margin-top:6px;line-height:1.55;">Mails the server sends by itself — <b>Monday Pending Stock Reminder</b>.<br>Sender name: <b>${ED_SENDER_NAME}</b> · Reply-To ${ED_ALWAYS_CC}</div>
+      </div>
+      <div style="border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-left:5px solid #e8833a;background:linear-gradient(135deg,#e8833a18,transparent 60%);">
+        <b style="font-size:13.5px;">Manual mails <span style="font-weight:400;color:var(--ink-soft);font-size:12px;">— you click Send</span></b>
+        <div style="font-size:12px;color:var(--ink-soft);margin:4px 0 8px;">Email Dashboard, the Monday <i>Send reminder</i> button and tests.</div>
+        ${[['emailjs','EmailJS','mis.support@ganeshconsumer.com — sender name is the Outlook mailbox name; uses Brevo only if EmailJS runs out'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' — no EmailJS involved']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px;cursor:pointer;"><input type="radio" name="cfgManualVia" data-cfgradio="manualVia" value="${v}" ${(cfg.manualVia||'emailjs')===v?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${d}</span></span></label>`).join('')}
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-card">
     <h4>E-mail Templates</h4>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
       <input type="email" id="tplTestTo" value="${E(state.tplTestTo||'')}" placeholder="your@email — test mails are sent here" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
@@ -4405,9 +4434,9 @@ function EmailConfigScreen(){
     </div>
     <div id="tplTestResult" style="margin:-6px 0 12px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
     ${tpl({key:'mon', title:'Monday Pending Stock Reminder', when:'Sent every Monday 10:00 AM IST — goes to CNFs that have not submitted stock in the last 7 days (CNFs without an e-mail are skipped).', enabledKey:'monEnabled', dflt:true, subId:'cfgMonSubject', bodyId:'cfgMonBody', sub:mon.subject, body:mon.body, rows:11, ph:['CNF_NAME','CNF_CODE'], fmt:true, resetKey:'mon'})}
-    ${tpl({key:'ageing', title:'Ageing / Near-Expiry Summary', when:'Right after a stock submission that has ageing, critical or expired items.', enabledKey:'ageingEnabled', subId:'cfgAgeingSubject', bodyId:'cfgAgeingBody', sub:cfg.ageingSubject, body:cfg.ageingBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
-    ${tpl({key:'safety', title:'Safety Stock Breach', when:'Right after a stock submission that falls below the safety stock norm (internal — goes to mapped employees).', enabledKey:'safetyEnabled', subId:'cfgSafetySubject', bodyId:'cfgSafetyBody', sub:cfg.safetySubject, body:cfg.safetyBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
-    ${tpl({key:'report', title:'Full Submission Report', when:'Right after a Final submission, with the complete Excel report attached.', enabledKey:'reportEnabled', subId:'cfgReportSubject', bodyId:'cfgReportBody', sub:cfg.reportSubject, body:cfg.reportBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT','AGEING_COUNT']})}
+    ${tpl({key:'ageing', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Ageing / Near-Expiry Summary', when:'Right after a stock submission that has ageing, critical or expired items.', enabledKey:'ageingEnabled', subId:'cfgAgeingSubject', bodyId:'cfgAgeingBody', sub:cfg.ageingSubject, body:cfg.ageingBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
+    ${tpl({key:'safety', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Safety Stock Breach', when:'Right after a stock submission that falls below the safety stock norm (internal — goes to mapped employees).', enabledKey:'safetyEnabled', subId:'cfgSafetySubject', bodyId:'cfgSafetyBody', sub:cfg.safetySubject, body:cfg.safetyBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
+    ${tpl({key:'report', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Full Submission Report', when:'Right after a Final submission, with the complete Excel report attached.', enabledKey:'reportEnabled', subId:'cfgReportSubject', bodyId:'cfgReportBody', sub:cfg.reportSubject, body:cfg.reportBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT','AGEING_COUNT']})}
   </div>
 
   <div class="panel-card">
@@ -7002,6 +7031,49 @@ function parseMappingPaste_(text, cnfs){
   });
   return {rows: out, bad};
 }
+// ---- CNF-wise CC import / export (one row per CNF, e-mails comma-separated) ----
+function mapEmailsOf_(code){ const seen=new Set(), out=[]; (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(code)).forEach(m=>parseEmails_(m.employeeEmail).forEach(e=>{ if(!seen.has(e)){ seen.add(e); out.push(e); } })); return out; }
+function parseMapSheet_(raw, cnfs){
+  let hi = -1, cC = -1, cE = -1;
+  for(let i=0;i<Math.min(raw.length,15);i++){
+    const hn = (raw[i]||[]).map(h=>String(h||'').trim().toLowerCase());
+    const c = hn.findIndex(h=>h==='cnf code' || h==='code' || h==='cnf');
+    const e = hn.findIndex(h=>/^cc\b/.test(h) || h==='emails' || h==='e-mails');
+    if(c>-1 && e>-1){ hi = i; cC = c; cE = e; break; }
+  }
+  if(hi<0) throw new Error('Columns not found — the file needs "CNF Code" and "CC E-mails" columns (use the downloaded sheet).');
+  const valid = new Map((cnfs||[]).map(c=>[String(c.code).trim().toLowerCase(), String(c.code)]));
+  const rows = new Map(), unknown = [], badMail = [];
+  raw.slice(hi+1).forEach(r=>{
+    const codeRaw = String(r[cC]==null?'':r[cC]).trim(); if(!codeRaw) return;
+    const code = valid.get(codeRaw.toLowerCase());
+    const cell = String(r[cE]==null?'':r[cE]);
+    if(!code){ unknown.push(codeRaw); return; }
+    const emails = parseEmails_(cell);
+    cell.split(/[,;\s|]+/).filter(t=>t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.replace(/[.)]+$/,''))).forEach(t=>badMail.push(code+': '+t));
+    rows.set(code, (rows.get(code)||[]).concat(emails));
+  });
+  return {rows, unknown, badMail};
+}
+function applyMapImport_(parsed, mode){
+  const list0 = (state.employeeMappings||[]).slice(), nameOf = {};
+  list0.forEach(m=>{ const es = parseEmails_(m.employeeEmail); if(es.length===1 && m.employeeName) nameOf[String(m.cnfCode)+'|'+es[0]] = m.employeeName; });
+  let list = mode==='replace' ? [] : list0;
+  let cnfs = 0, added = 0;
+  parsed.rows.forEach((emails, code)=>{
+    emails = [...new Set(emails)]; if(!emails.length) return;          // an empty cell never clears a CNF
+    cnfs++;
+    if(mode==='add'){
+      const have = new Set(mapEmailsOf_(code));
+      emails.filter(e=>!have.has(e)).forEach(e=>{ list.push({cnfCode:code, employeeName:nameOf[code+'|'+e]||'', employeeEmail:e}); added++; });
+    }else{
+      list = list.filter(m=>String(m.cnfCode)!==code);
+      emails.forEach(e=>{ list.push({cnfCode:code, employeeName:nameOf[code+'|'+e]||'', employeeEmail:e}); added++; });
+    }
+  });
+  state.employeeMappings = list;
+  return {cnfs, added};
+}
 function edCfg_(){ return state.emailConfig || {}; }
 const ED_ALWAYS_CC = 'mis.support@ganeshconsumer.com';
 const ED_SENDER_NAME = 'Ganesh Consumer Products Ltd';   // the sender name on every mail — fixed
@@ -7068,7 +7140,7 @@ function EmailDashboardScreen(){
     <h4>Email Dashboard — CNF-wise Reports</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master), <b>Cc</b> = its mapped employees (Admin → Employee Mapping) + the Default CC List (Admin → Email Configuration). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
     ${keysOk ? '' : `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px;">⚠ Mail sender is not set up yet. Add the Brevo token (or EmailJS keys) in <b>Admin → Email Configuration → Dashboard E-mail Sender</b>, then come back.</div>`}
-    <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
+    <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · via <b>${cfg.manualVia==='brevo'?'Brevo':'EmailJS'}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${chk('', 'body', 'Email Body Report', 'CNF Current Stock & Ageing Status mail · attaches that CNF\'s own stock export Excel (orders filled if the Orders file is loaded)')}
       ${chk('', 'cmp', 'Comparison Report', `MFD comparison, ${fmtD(eff.from)} to ${fmtD(eff.to)} (period set in Export Centre) · attaches comparison Excel`)}
@@ -7129,7 +7201,7 @@ async function edBuild_(cnf, types, ctx){
         title: 'CNF Stock Export' + (ord ? ' — Approved/Pending Orders Filled' : ''),
         subtitle: `${cnf.name} (${code}) — ${rows.length} line${rows.length!==1?'s':''}${ord?' · orders from '+ord.fileName:''}`,
         headers, rows: dataRows, summaryRows: buildMisPivotSummaryRows(rows), statusColIndex, cellStyleFn, mergeSpans,
-        extraSheets: billingSheets_().concat(varianceSheets_(rows))
+        extraSheets: billingSheets_(cnf).concat(varianceSheets_(rows))
       });
       await add(`cnf-stock-export${ord?'-orders-filled':''}-${code}-${fmtD(todayISO())}.xlsx`, wb, 'Download Detailed Report (Excel)');
     }
@@ -7225,6 +7297,10 @@ async function edEjsPost_(a, params){
   return res;
 }
 async function edSendMail_(cfg, params){
+  if(cfg.manualVia==='brevo'){                                    // Admin chose "Brevo" for manual mails
+    if(!cfg.brevoToken) throw new Error('Brevo is selected but the Mail secret token is not set (Admin → Email Configuration)');
+    await edSendBrevo_(cfg, params); return 'Brevo';
+  }
   const accs = edAccounts_(cfg);
   if(!accs.length){
     if(cfg.brevoToken){ await edSendBrevo_(cfg, params); return 'Brevo'; }
@@ -9433,9 +9509,14 @@ function varianceCnfHtml_(recs, E, F){
   return h + `</table>`;
 }
 
-function billingSheets_(){
+function billingSheets_(onlyCnf){
   const reg = state.salesReg; if(!reg || !reg.apply) return [];
-  const a = srAnalysis_(); if(!a) return [];
+  let a = srAnalysis_(); if(!a) return [];
+  // E-mail to one CNF: keep ONLY that CNF's lines (never another CNF's billing data)
+  if(onlyCnf){
+    const mine = new Set([String(onlyCnf.name), '(CNF code '+onlyCnf.code+')']);
+    a = Object.assign({}, a, {out: a.out.filter(r=>mine.has(String(r[0]))), unmatched: a.unmatched.filter(u=>mine.has(String(u.row[0])))});
+  }
   const modeTxt = reg.mode==='time' ? 'invoices after the submission time' : reg.mode==='onOrAfter' ? 'invoices from the stock date' : 'invoices after the stock date';
   const sub = `${reg.fileName} · invoices ${fmtD(reg.minD)} to ${fmtD(reg.maxD)} · counting ${modeTxt}`;
   const G = {bg:'#d5f5e3', fg:'#1e5631', bold:true}, R = {bg:'#fadbd8', fg:'#922b21', bold:true};
@@ -11081,6 +11162,41 @@ function bindGlobal(){
     showToast(`✓ ${r.rows.length} mapping line(s) applied${r.bad.length?`, ${r.bad.length} skipped`:''} — click Save Mappings`);
     render();
   };
+  const btnMapDl = document.getElementById('btnMapDl');
+  if(btnMapDl) btnMapDl.onclick = async ()=>{
+    try{
+      const wb = new ExcelJS.Workbook(); wb.creator = 'CFA Stock Audit';
+      const ws = wb.addWorksheet('CNF-wise CC');
+      ws.addRow(['CNF Code','CNF Name','CNF E-mail (info only)','CC E-mails (comma separated)']);
+      const hr = ws.getRow(1); hr.font = {bold:true, color:{argb:'FFFFFFFF'}}; hr.eachCell(c=>{ c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F3A5F'}}; });
+      (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).forEach(c=>ws.addRow([String(c.code), c.name, c.email||'', mapEmailsOf_(c.code).join(', ')]));
+      ws.columns = [{width:12},{width:36},{width:34},{width:80}];
+      ws.getColumn(1).numFmt = '@';
+      ws.views = [{state:'frozen', ySplit:1}];
+      await saveOrDownloadRealXlsx('cnf-wise-cc-list-'+fmtD(todayISO()), wb);
+    }catch(e){ showToast('Could not create the sheet'); }
+  };
+  const mapFile = document.getElementById('mapFile');
+  if(mapFile) mapFile.onchange = async ()=>{
+    const f = mapFile.files && mapFile.files[0]; if(!f) return;
+    const msg = document.getElementById('mapImpMsg');
+    try{
+      if(typeof XLSX==='undefined') throw new Error('Excel reader failed to load — check your internet connection and try again.');
+      const wb = XLSX.read(await readFileAsArrayBuffer(f), {type:'array'});
+      const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+      const parsed = parseMapSheet_(raw, state.masters.cnfs);
+      const mode = (document.querySelector('input[name=mapImpMode]:checked')||{}).value || 'update';
+      if(mode==='replace' && !confirm('Replace ALL existing mappings with the contents of this file?')){ mapFile.value=''; return; }
+      const r = applyMapImport_(parsed, mode);
+      showToast(`✓ ${r.cnfs} CNF(s) read — click Save Mappings`);
+      render();
+      const m2 = document.getElementById('mapImpMsg');
+      if(m2) m2.innerHTML = `<b style="color:var(--green);">✓ ${r.cnfs} CNF(s) processed, ${r.added} e-mail line(s) ${mode==='add'?'added':'loaded'}.</b> Check the table above, then click <b>Save Mappings</b>.`
+        + (parsed.unknown.length?`<br>Skipped — unknown CNF code: ${escapeHtml([...new Set(parsed.unknown)].join(', '))}`:'')
+        + (parsed.badMail.length?`<br>Ignored — not a valid e-mail: ${escapeHtml(parsed.badMail.slice(0,12).join(', '))}${parsed.badMail.length>12?' …':''}`:'');
+    }catch(e){ if(msg) msg.innerHTML = '<span style="color:var(--red);">'+escapeHtml(e.message||'Could not read this file')+'</span>'; }
+    mapFile.value = '';
+  };
   const btnMapToText = document.getElementById('btnMapToText');
   if(btnMapToText) btnMapToText.onclick = ()=>{ document.getElementById('mapPaste').value = (state.employeeMappings||[]).map(m=>`${m.cnfCode} | ${m.employeeName||''} | ${m.employeeEmail||''}`).join('\n'); };
   const btnSaveMappings = document.getElementById('btnSaveMappings');
@@ -11112,6 +11228,7 @@ function bindGlobal(){
   // Email Configuration — checkboxes update an in-memory copy of the
   // config as they're toggled; text/textarea fields get read fresh at
   // Save time (no need to bind an onchange per keystroke for those).
+  document.querySelectorAll('[data-cfgradio]').forEach(el=>el.onchange=()=>{ if(!state.emailConfig) state.emailConfig = {}; if(el.checked) state.emailConfig[el.dataset.cfgradio] = el.value; });
   document.querySelectorAll('[data-cfgcheck]').forEach(el=>el.onchange=()=>{
     if(!state.emailConfig) state.emailConfig = {};
     state.emailConfig[el.dataset.cfgcheck] = el.checked ? 'true' : 'false';
