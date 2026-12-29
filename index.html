@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.189';
+const APP_VERSION = '2026-12-29.193';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2571,6 +2571,25 @@ function allCurrentStockRows(cnfFilterList, raw){
 }
 
 /* ---------------- Render root ---------------- */
+// Layout self-repair: after every screen is drawn, any table cell whose text spills past its own box
+// (and would overlap the next column) is switched to wrapped text automatically. Safe on every screen.
+let _lfTimer = 0;
+function autoFixLayout_(){
+  try{
+    let n = 0;
+    document.querySelectorAll('table.dtable td, table.dtable th').forEach(c=>{
+      if(c.scrollWidth > c.clientWidth + 2 && !c.dataset.lfix){
+        c.dataset.lfix = '1'; c.style.whiteSpace = 'normal'; c.style.overflowWrap = 'anywhere'; c.style.minWidth = '110px'; n++;
+      }
+    });
+    document.querySelectorAll('.panel-card, .dkpi, .modal-dark').forEach(c=>{      // a box wider than the screen: let it shrink and wrap
+      if(c.scrollWidth > c.clientWidth + 4 && !c.querySelector('.tablewrap') && !c.dataset.lfix){ c.dataset.lfix = '1'; c.style.overflowWrap = 'anywhere'; n++; }
+    });
+    if(n) console.info('[layout] auto-fixed '+n+' overflowing cell(s)');
+  }catch(e){}
+}
+function scheduleLayoutFix_(){ clearTimeout(_lfTimer); _lfTimer = setTimeout(()=>requestAnimationFrame(autoFixLayout_), 60); }
+window.addEventListener('resize', scheduleLayoutFix_);
 function render(){
   const app = document.getElementById('app');
   if(!state.loaded || state.loadingActive){ app.innerHTML = LoadingScreen(); return; }
@@ -2609,6 +2628,7 @@ function render(){
       </main>
     `);
     bindGlobal();
+    scheduleLayoutFix_();
     wireIdleLogout_(); if(loggedIn) armIdleLogout_();
   }catch(e){
     console.error('Render failed:', e);
@@ -4403,7 +4423,11 @@ function EmailConfigScreen(){
       <div class="fg"><label>Reply-To</label><input type="email" id="cfgReplyTo" value="${E(cfg.replyTo)}" placeholder="mis.support@ganeshconsumer.com"></div>
     </div>
     <div class="formgrid" style="grid-template-columns:1fr;gap:10px;margin-top:10px;"><div class="fg"><label>Default CC List <span style="font-weight:400;color:var(--ink-soft);">— copied on every automatic mail, comma-separated</span></label><input type="text" id="cfgDefaultCc" value="${E(cfg.defaultCc)}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
-    <div class="fg"><label>Mail secret token <span style="font-weight:400;color:var(--ink-soft);">— same value as MAIL_TOKEN (turns on download tracking and the backup sender)</span></label><input type="text" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" placeholder="Paste the MAIL_TOKEN value"></div></div>
+    <div class="fg"><label>Mail secret token <span style="font-weight:400;color:var(--ink-soft);">— same value as MAIL_TOKEN (turns on download tracking and the backup sender)</span></label>${TOK_UNLOCKED_
+      ? `<input type="text" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" placeholder="Paste the MAIL_TOKEN value"><div style="font-size:11.5px;color:#1e8449;margin-top:4px;">🔓 Unlocked for this session — <a href="#" id="tokRelock" style="color:inherit;">lock again</a></div>`
+      : `<input type="password" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" readonly data-toklock style="cursor:pointer;letter-spacing:2px;" placeholder="Not set — click to unlock">
+         <div id="tokAsk" style="display:none;margin-top:6px;gap:8px;align-items:center;flex-wrap:wrap;"><input type="password" id="tokPass" placeholder="Passcode" autocomplete="off" style="width:180px;"> <button class="btn btn-dark btn-sm" id="tokGo" type="button">Unlock</button> <span id="tokMsg" style="font-size:12px;color:var(--red);"></span></div>
+         <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">🔒 Locked — the saved token is used automatically. Click the box to change it.</div>`}</div></div>
     <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">Every automatic mail also copies <b>${ED_ALWAYS_CC}</b> and carries the standard header note and footer.</p>
   </div>
 
@@ -4421,6 +4445,7 @@ function EmailConfigScreen(){
         ${[['emailjs','EmailJS','mis.support@ganeshconsumer.com — sender name is the Outlook mailbox name; uses Brevo only if EmailJS runs out'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' — no EmailJS involved']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px;cursor:pointer;"><input type="radio" name="cfgManualVia" data-cfgradio="manualVia" value="${v}" ${(cfg.manualVia||'emailjs')===v?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${d}</span></span></label>`).join('')}
       </div>
     </div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:12px;cursor:pointer;"><input type="checkbox" data-cfgcheck="manualBackup" ${cfg.manualBackup==='true'?'checked':''}> If every EmailJS account is out of quota, send through <b>Brevo</b> instead (otherwise the mail is not sent and shows as Failed)</label>
   </div>
 
   <div class="panel-card">
@@ -7074,6 +7099,28 @@ function applyMapImport_(parsed, mode){
   state.employeeMappings = list;
   return {cnfs, added};
 }
+function routeSummary_(log){
+  const c = {}; log.filter(l=>l.status==='Sent').forEach(l=>{ const k = typeof l.acc==='number' ? 'EmailJS' : String(l.acc||''); if(k) c[k] = (c[k]||0)+1; });
+  const ks = Object.keys(c); return ks.length ? ' (via '+ks.map(k=>k+(ks.length>1?' '+c[k]:'')).join(', ')+')' : '';
+}
+// Token box is locked: it is used automatically, and only changed after the passcode (a screen lock, not encryption)
+let TOK_UNLOCKED_ = false;
+const TOK_PASS_ = '1234@Aa';
+function bindTokLock_(){
+  const box = document.querySelector('[data-toklock]'), ask = document.getElementById('tokAsk');
+  if(box && ask){
+    const open = ()=>{ ask.style.display = 'flex'; const i = document.getElementById('tokPass'); if(i) i.focus(); };
+    box.onclick = open; box.onfocus = open;
+    const go = ()=>{
+      const i = document.getElementById('tokPass'), m = document.getElementById('tokMsg');
+      if(i && i.value === TOK_PASS_){ cfgDraft_(); TOK_UNLOCKED_ = true; render(); }
+      else if(m){ m.textContent = 'Wrong passcode'; if(i){ i.value=''; i.focus(); } }
+    };
+    const g = document.getElementById('tokGo'); if(g) g.onclick = go;
+    const pi = document.getElementById('tokPass'); if(pi) pi.onkeydown = e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } };
+  }
+  const rl = document.getElementById('tokRelock'); if(rl) rl.onclick = e=>{ e.preventDefault(); cfgDraft_(); TOK_UNLOCKED_ = false; render(); };
+}
 function edCfg_(){ return state.emailConfig || {}; }
 const ED_ALWAYS_CC = 'mis.support@ganeshconsumer.com';
 const ED_SENDER_NAME = 'Ganesh Consumer Products Ltd';   // the sender name on every mail — fixed
@@ -7159,9 +7206,9 @@ function EmailDashboardScreen(){
       <tbody>${rowsInfo.map(x=>`<tr>
         <td><input type="checkbox" data-edcnf="${escapeHtml(String(x.c.code))}" ${x.ok?'':'disabled'} ${x.ok&&selSet.has(String(x.c.code))?'checked':''}></td>
         <td><b>${escapeHtml(x.c.name)}</b><br><span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(String(x.c.code))}</span></td>
-        <td style="font-size:12px;">${x.r.to.length ? escapeHtml(x.r.to.join(', ')) : '—'}</td>
-        <td style="font-size:12px;max-width:260px;" title="${escapeHtml(x.r.cc.join(', '))}">${x.r.cc.length ? escapeHtml(x.r.cc.slice(0,3).join(', ')) + (x.r.cc.length>3?` <span style="color:var(--wheat-dim);">+${x.r.cc.length-3} more</span>`:'') : '<span style="color:var(--wheat-dim);">—</span>'}</td>
-        <td style="font-size:12px;">${x.sub ? fmtD(x.sub.date) : '—'}</td>
+        <td style="font-size:12px;white-space:normal;word-break:break-word;min-width:170px;max-width:240px;">${x.r.to.length ? x.r.to.map(escapeHtml).join('<br>') : '—'}</td>
+        <td style="font-size:12px;white-space:normal;word-break:break-word;min-width:200px;max-width:300px;line-height:1.45;" title="${escapeHtml(x.r.cc.join(', '))}">${x.r.cc.length ? x.r.cc.slice(0,3).map(escapeHtml).join('<br>') + (x.r.cc.length>3?` <span style="color:var(--wheat-dim);">+${x.r.cc.length-3} more</span>`:'') : '<span style="color:var(--wheat-dim);">—</span>'}</td>
+        <td style="font-size:12px;white-space:nowrap;">${x.sub ? fmtD(x.sub.date) : '—'}</td>
         <td style="font-size:12px;">${stCell(x)}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:18px;">No active CNFs.</td></tr>'}</tbody>
     </table></div>
   </div>
@@ -7268,7 +7315,11 @@ async function edSendBrevo_(cfg, params){
   if(!j){ const e = new Error(r.status===404 ? 'The send-mail function is not deployed in Supabase yet' : 'Mail function error: '+t.slice(0,120)); e.hard = true; throw e; }
   if(!j.ok){ const e = new Error('Brevo: '+(j.error||'failed')); e.quota = edQuotaErr_(j.status||0, j.error); throw e; }
 }
-function edQuotaErr_(status, text){ return [402,403,426].includes(status) || /limit|quota|exceed|monthly/i.test(String(text||'')); }
+function edQuotaErr_(status, text){
+  const t = String(text||'');
+  if(/size|variables|payload|too large|attachment/i.test(t)) return false;          // a too-big mail is NOT a used-up quota
+  return [402,426].includes(status) || /quota|monthly|limit (has been )?(reached|exceeded)|exceed(ed)? .*limit|free plan/i.test(t);
+}
 // Sends through the active EmailJS account; when that account's quota is used up it moves to the next one
 // (the position is remembered, so the next mail does not retry an exhausted account). Returns the account number used.
 // One call to the EmailJS API. A template ID that is "not found" is usually an I / l mix-up or a missing "template_" prefix:
@@ -7303,8 +7354,7 @@ async function edSendMail_(cfg, params){
   }
   const accs = edAccounts_(cfg);
   if(!accs.length){
-    if(cfg.brevoToken){ await edSendBrevo_(cfg, params); return 'Brevo'; }
-    throw new Error('No mail sender is set up');
+    throw new Error('No EmailJS account is set up (Admin → Email Configuration → Advanced)');
   }
   const saved = lsGet('edAcc') || {};
   const month = localDateISO(new Date()).slice(0,7);
@@ -7322,8 +7372,8 @@ async function edSendMail_(cfg, params){
       throw lastErr;                                              // a real problem with the mail itself (bad address, template…) — another account would fail too
     }
   }
-  if(cfg.brevoToken && lastErr && edQuotaErr_(0, lastErr.message)){     // EmailJS limit used up on every account — Brevo is the backup
-    await edSendBrevo_(cfg, params); return 'Brevo';
+  if(cfg.manualBackup==='true' && cfg.brevoToken && lastErr && edQuotaErr_(0, lastErr.message)){     // only when Admin ticked "use Brevo as backup"
+    await edSendBrevo_(cfg, params); return 'Brevo (backup)';
   }
   throw new Error('All EmailJS accounts have reached their limit. ' + (lastErr?lastErr.message:''));
 }
@@ -7393,7 +7443,7 @@ async function edRun_(testTo){
   }catch(e){ log.push({name:'—', code:'', reports:'', atts:0, status:'Failed', msg:(e&&e.message)||String(e), at:istStamp_()}); }
   ed.running = false; ed.log = log; ed.lastAt = istStamp_() + (testTo ? ' (test)' : '');
   const sent = log.filter(l=>l.status==='Sent').length, failed = log.filter(l=>l.status==='Failed').length;
-  ed.prog = `Done — ${sent} sent, ${failed} failed, ${log.length-sent-failed} skipped.`;
+  ed.prog = `Done — ${sent} sent${routeSummary_(log)}, ${failed} failed, ${log.length-sent-failed} skipped.`;
   if(!testTo){ lsSet('edRun', {at:ed.lastAt, log, runId}); ed.runId = runId; ed.track = null; }
   showToast(ed.prog); render();
 }
@@ -11228,6 +11278,7 @@ function bindGlobal(){
   // Email Configuration — checkboxes update an in-memory copy of the
   // config as they're toggled; text/textarea fields get read fresh at
   // Save time (no need to bind an onchange per keystroke for those).
+  bindTokLock_();
   document.querySelectorAll('[data-cfgradio]').forEach(el=>el.onchange=()=>{ if(!state.emailConfig) state.emailConfig = {}; if(el.checked) state.emailConfig[el.dataset.cfgradio] = el.value; });
   document.querySelectorAll('[data-cfgcheck]').forEach(el=>el.onchange=()=>{
     if(!state.emailConfig) state.emailConfig = {};
