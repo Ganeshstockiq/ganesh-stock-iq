@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.198';
+const APP_VERSION = '2026-12-29.199';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -3268,7 +3268,7 @@ function doLogout(sessionAlreadyDead){
     setAuthToken(null);
     clearTimeout(_idleTimer);
     state.masters = normalizeMasters(seedMasters()); state.mastersAreDemo = true;
-    state.submissions = []; state.currentSnapshots = {}; state.messages = []; state.employeeMappings = []; state.emailLog = []; state.emailConfig = null;
+    state.submissions = []; state.currentSnapshots = {}; state.messages = []; state.employeeMappings = []; state.emailLog = []; state.emailConfig = null; state.mailRep = null;
     state.importedBackup = null; state.reportSync = null; state.reportRows = null;
     // the next person on this device must not see the last person's cached data
     ['masters','submissions','currentSnapshots','masterSyncedAt','importedBackup','reportSync'].forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX+k); }catch(e){} });
@@ -7598,7 +7598,7 @@ function mailUsageCards_(){
   const accRows = u && u.accs.length>1 ? `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;">${u.accs.map(a=>{ const n = u.per[a.n]||0; const [c] = tone(Math.round(n*100/200)); return `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;"><span style="width:70px;color:var(--ink-soft);">Account ${a.n}</span><div style="flex:1;">${bar(n,200,c)}</div><span style="width:54px;text-align:right;font-family:var(--mono);">${n}/200</span></div>`; }).join('')}</div>` : '';
   const ejsDone = !!edAccounts_(cfg).length, brevoDone = !!cfg.brevoToken;
   const err = rep.err ? `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">⚠ ${escapeHtml(rep.err)}</div>` : '';
-  const noTok = !tok ? `<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">Paste the <b>Mail secret token</b> in Admin → Email Configuration and Save to switch usage tracking on.</div>` : '';
+  const noTok = !tok ? `<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">${state.role==='admin' ? 'Paste the <b>Mail secret token</b> here in Admin → Email Configuration and click <b>Save</b> once — it is then stored on the server for everyone (MIS too).' : 'The <b>Mail secret token</b> is not saved on the server yet. Ask Admin to open Email Configuration and click <b>Save</b> once; after that nobody has to enter it again.'}</div>` : '';
   return `<div class="panel-card" style="padding-bottom:14px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
       <h4 style="margin:0;">Mail Usage <span style="margin-left:10px;font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${rep.at?'Updated '+escapeHtml(rep.at):''}</span></h4>
@@ -11369,8 +11369,12 @@ function bindGlobal(){
     state.emailConfig.overdueEnabled = 'false';   // the old daily overdue mail is replaced by the Monday Pending Stock Reminder
     all.forEach(b=>{ b.disabled = true; b.textContent = 'Saving…'; });
     try{
+      const want = state.emailConfig.brevoToken || '';
       await saveEmailConfigToServer(state.emailConfig);
-      showToast('✓ Email configuration saved');
+      try{ await loadEmailConfig(); }catch(e){}                           // read it back: prove the server really holds it
+      if(want && (state.emailConfig||{}).brevoToken !== want){ state.emailConfig = state.emailConfig || {}; state.emailConfig.brevoToken = state.emailConfig.trackToken = want; showToast('⚠ Saved, but the server did not keep the Mail secret token — run supabase_schema.sql again'); }
+      else showToast(want ? '✓ Saved — the token is stored on the server, MIS and Admin need not enter it again' : '✓ Email configuration saved');
+      state.mailRep = null;
     }catch(e){ showToast('Could not save — check connection'); }
     all.forEach(b=>{ b.disabled = false; b.textContent = 'Save Email Configuration'; });
     render();
