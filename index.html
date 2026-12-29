@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.215';
+const APP_VERSION = '2026-12-29.216';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -3065,6 +3065,7 @@ async function loadEmailConfig(){
   if(!getApiUrl()) return;
   const res = await apiGet('emailConfig');
   state.emailConfig = (res && res.config) || {};
+  state.emailCfgTried = true;
 }
 async function saveEmailConfigToServer(config){
   await apiPost('saveEmailConfig', {config});
@@ -7637,7 +7638,13 @@ async function edSendLogged_(cfg, params, meta){
 }
 function mailEnsure_(){
   if(state.mailRep) return;
-  const tok = mailTok_(); if(!tok || !getSupabaseBase()) return;
+  let tok = mailTok_();
+  if(!tok && !state.emailCfgTried && getApiUrl()){      // settings not loaded in this browser yet (e.g. Email Report opened first) — fetch them, then try again
+    state.emailCfgTried = true;
+    loadEmailConfig().catch(()=>{}).then(()=>{ state.mailRep = null; render(); });
+    return;
+  }
+  if(!tok || !getSupabaseBase()) return;
   state.mailRep = {loading:true};
   mailRpc_('mail_report', {p_token:tok, p_days:62})
     .then(j=>{ state.mailRep = {rows:j.rows||[], at:istStamp_()}; })
@@ -7690,7 +7697,7 @@ function mailUsageCards_(){
   const accRows = u && u.accs.length>1 ? `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;">${u.accs.map(a=>{ const n = u.per[a.n]||0; const [c] = tone(Math.round(n*100/200)); return `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;"><span style="width:70px;color:var(--ink-soft);">Account ${a.n}</span><div style="flex:1;">${bar(n,200,c)}</div><span style="width:54px;text-align:right;font-family:var(--mono);">${n}/200</span></div>`; }).join('')}</div>` : '';
   const ejsDone = !!edAccounts_(cfg).length, brevoDone = !!cfg.brevoToken;
   const err = rep.err ? `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">⚠ ${escapeHtml(rep.err)}</div>` : '';
-  const noTok = !tok ? `<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">${state.role==='admin' ? 'Paste the <b>Mail secret token</b> here in Admin → Email Configuration and click <b>Save</b> once — it is then stored on the server for everyone (MIS too).' : 'The <b>Mail secret token</b> is not saved on the server yet. Ask Admin to open Email Configuration and click <b>Save</b> once; after that nobody has to enter it again.'}</div>` : '';
+  const noTok = (!tok && (state.emailCfgTried || state.role==='admin')) ? `<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">${state.role==='admin' ? 'Paste the <b>Mail secret token</b> here in Admin → Email Configuration and click <b>Save</b> once — it is then stored on the server for everyone (MIS too).' : 'The <b>Mail secret token</b> is not saved on the server yet. Ask Admin to open Email Configuration and click <b>Save</b> once; after that nobody has to enter it again.'}</div>` : '';
   return `<div class="panel-card" style="padding-bottom:14px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
       <h4 style="margin:0;">Mail Usage <span style="margin-left:10px;font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${rep.at?'Updated '+escapeHtml(rep.at):''}</span></h4>
@@ -12091,7 +12098,7 @@ function bindGlobal(){
     state.misScreen=el.dataset.misnav; state.sideOpen=false;
     if(state.misScreen==='export' && state.autoRecent!==false && state.misFilters.cnfs==='ALL'){ const r = recentCnfCodes_(); if(r.length && r.length < (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).length) state.misFilters.cnfs = r; }
     render();
-    if(state.misScreen==='emaillog'){ await loadEmailLog(); render(); }
+    if(state.misScreen==='emaillog'){ try{ await Promise.all([loadEmailLog(), loadEmailConfig()]); }catch(e){} state.mailRep = null; render(); }
     if(state.misScreen==='emaildash'){ try{ await Promise.all([loadEmailConfig(), loadEmployeeMappings()]); }catch(e){} render(); if(state.misScreen==='emaildash'){ edFetchTrack_(); } }
   });
   if(state.misScreen==='emaildash') bindEmailDash_();
