@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.182';
+const APP_VERSION = '2026-12-29.186';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2522,6 +2522,13 @@ const EXCLUDED_REPORT_PRODUCTS_ = new Set(['608852','608914','610320','610463','
 const USER_EXCL_KEY_ = 'gsi_user_excl_v1';
 let USER_EXCL_ = (()=>{ try{ const a = JSON.parse(localStorage.getItem(USER_EXCL_KEY_)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } })();
 let USER_EXCL_SET_ = null;
+// Products that are always left out of every report (all CNFs). Put in once; after that only the "Include" tick in Export Centre brings one back — and it stays included.
+const EXCL_SEED_ = [{code:'609724',name:'NON WOVEN BAGS'},{code:'608080',name:'PRINTING & STATIONERY'},{code:'608878',name:'GANESH PRODUCT BROCHURE'},{code:'610219',name:'T- SHIRT - ROUND NECK (OFFICE)'}];
+(function(){ try{
+  if(localStorage.getItem('gsi_user_excl_seed1')) return;
+  EXCL_SEED_.forEach(x=>{ if(!USER_EXCL_.some(e=>e.cnf==='ALL' && String(e.code).trim()===x.code)) USER_EXCL_.push({code:x.code, name:x.name, cnf:'ALL', at:'29-12-2026'}); });
+  localStorage.setItem(USER_EXCL_KEY_, JSON.stringify(USER_EXCL_)); localStorage.setItem('gsi_user_excl_seed1','1');
+}catch(e){} })();
 function userExclSet_(){ if(!USER_EXCL_SET_) USER_EXCL_SET_ = new Set(USER_EXCL_.map(x=>String(x.cnf)+'|'+String(x.code).trim())); return USER_EXCL_SET_; }
 function isUserExcluded_(cnfCode, code){ const m = userExclSet_(); if(!m.size) return false; const c = String(code).trim(); return m.has('ALL|'+c) || m.has(String(cnfCode)+'|'+c); }
 function saveUserExcl_(){ USER_EXCL_SET_ = null; try{ localStorage.setItem(USER_EXCL_KEY_, JSON.stringify(USER_EXCL_)); }catch(e){} }
@@ -4379,7 +4386,7 @@ function EmailConfigScreen(){
     </div>
     <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 12px;line-height:1.6;">Set the sender, the people who are always copied, and the wording of each e-mail. Use <b>Send Test</b> on any e-mail to see it in your own inbox before it goes to a CNF.</p>
     <div class="formgrid" style="grid-template-columns:repeat(2,1fr);gap:10px;">
-      <div class="fg"><label>Sender Name</label><input type="text" id="cfgSenderName" value="${E(cfg.senderName)}" placeholder="Ganesh Consumer — Stock Team"></div>
+      <div class="fg"><label>Sender Name <span style="font-weight:400;color:var(--ink-soft);">— fixed</span></label><input type="text" id="cfgSenderName" value="${E(ED_SENDER_NAME)}" readonly style="opacity:.85;cursor:not-allowed;"></div>
       <div class="fg"><label>Reply-To</label><input type="email" id="cfgReplyTo" value="${E(cfg.replyTo)}" placeholder="mis.support@ganeshconsumer.com"></div>
     </div>
     <div class="formgrid" style="grid-template-columns:1fr;gap:10px;margin-top:10px;"><div class="fg"><label>Default CC List <span style="font-weight:400;color:var(--ink-soft);">— copied on every automatic mail, comma-separated</span></label><input type="text" id="cfgDefaultCc" value="${E(cfg.defaultCc)}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
@@ -4511,7 +4518,8 @@ function cfgDraft_(){
   const val = id => { const el = document.getElementById(id); return el ? el.value : null; };
   const set = (k, id, trim) => { const v = val(id); if(v!==null) state.emailConfig[k] = trim ? v.trim() : v; };
   if(!state.emailConfig) state.emailConfig = {};
-  [['senderName','cfgSenderName'],['senderEmail','cfgSenderEmail'],['replyTo','cfgReplyTo'],['defaultCc','cfgDefaultCc'],
+  state.emailConfig.senderName = ED_SENDER_NAME;     // always this name, on every mail
+  [['senderEmail','cfgSenderEmail'],['replyTo','cfgReplyTo'],['defaultCc','cfgDefaultCc'],
    ['overdueSubject','cfgOverdueSubject'],['overdueBody','cfgOverdueBody'],['ageingSubject','cfgAgeingSubject'],['ageingBody','cfgAgeingBody'],
    ['safetySubject','cfgSafetySubject'],['safetyBody','cfgSafetyBody'],['reportSubject','cfgReportSubject'],['reportBody','cfgReportBody'],
    ['monSubject','cfgMonSubject'],['monBody','cfgMonBody'],['ejsResetDay','cfgEjsResetDay']].forEach(([k,id])=>set(k,id,false));
@@ -4532,7 +4540,7 @@ async function tplTest_(type, btn){
     const pv = buildEmailPreview_(type);
     const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">${ED_HEADER_NOTE}${pv.bodyHtml}${ED_FOOTER}</div>`;
     const p = {to_email: to.join(','), cc_email:'', subject:'[TEST] '+(pv.subject||'(no subject)'), html_body: html,
-      from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+      from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
     for(let k=1;k<=3;k++){ p['attach'+k]=''; p['attach'+k+'_name']=''; }
     const via = await edSendLogged_(cfg, p, {mode:'Test', source:'Template test — '+type});
     say('✓ Test mail sent to '+to.join(', ')+' via '+(via==='Brevo'?'Brevo':'EmailJS account '+via)+' — check the inbox (and Spam)', true);
@@ -4551,7 +4559,7 @@ async function senderTest_(which, btn){
   const name = which==='ejs' ? 'EmailJS' : 'Brevo';
   const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">${ED_HEADER_NOTE}<p style="margin:0 0 12px 0;"><b>${name} test OK ✔</b></p><p style="margin:0 0 12px 0;">This test mail was sent only through <b>${name}</b> at ${escapeHtml(istStamp_())}. If you can read it, ${name} is working.</p>${ED_FOOTER}</div>`;
   const p = {to_email: to.join(','), cc_email:'', subject:`[TEST] ${name} connection test`, html_body: html,
-    from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+    from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
   for(let k=1;k<=3;k++){ p['attach'+k]=''; p['attach'+k+'_name']=''; }
   try{
     if(which==='ejs'){
@@ -6996,6 +7004,7 @@ function parseMappingPaste_(text, cnfs){
 }
 function edCfg_(){ return state.emailConfig || {}; }
 const ED_ALWAYS_CC = 'mis.support@ganeshconsumer.com';
+const ED_SENDER_NAME = 'Ganesh Consumer Products Ltd';   // the sender name on every mail — fixed
 const ED_HEADER_NOTE = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11px;line-height:1.5;color:#9aa5b1;border-bottom:1px solid #e6e9ed;padding:0 0 7px 0;margin:0 0 14px 0;">&#9993;&nbsp; This is an <b style="color:#8593a0;">automated e-mail</b> generated by the CFA Stock Audit system. For any query, please write to ${ED_ALWAYS_CC}.</div>`;
 const ED_FOOTER = `<div style="font-family:Calibri,Arial,sans-serif;margin-top:22px;">
   <p style="margin:0 0 4px 0;font-size:13px;color:#1f2933;">Regards,</p>
@@ -7148,7 +7157,7 @@ async function edBuild_(cnf, types, ctx){
   }
   return {sections, atts, used};
 }
-const EJS_DEFAULT_1 = {pub:'6fy9rBy7u6eIg1Chd', svc:'service_77dtr4f', tpl:'qaaklvv'};   // built-in EmailJS account 1 (mis.support@) — Admin → Email Configuration overrides it
+const EJS_DEFAULT_1 = {pub:'6fy9rBy7u6eIg1Chd', svc:'service_77dtr4f', tpl:'template_51on3w6'};   // built-in EmailJS account 1 (mis.support@) — Admin → Email Configuration overrides it
 function edAccounts_(cfg){
   const out = [];
   for(let i=1;i<=4;i++){
@@ -7295,7 +7304,7 @@ async function edRun_(testTo){
             const subjName = g.body ? 'CNF Current Stock & Ageing Status – Based on App Submission' : (ed.combine ? 'Stock Reports' : TITLE[Object.keys(g)[0]]);
             const p = {to_email: testTo ? parseEmails_(testTo).join(',') : rc.to.join(','), cc_email: testTo ? '' : rc.cc.join(','),
               subject: `${testTo?'[TEST] ':''}${subjName} — ${cnf.name} (${code}) — ${fmtD(todayISO())}`, html_body: body,
-              from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
+              from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
             for(let i=1;i<=3;i++){ p['attach'+i] = b.atts[i-1] ? b.atts[i-1].data : ''; p['attach'+i+'_name'] = b.atts[i-1] ? b.atts[i-1].name : ''; }
             entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Email Dashboard — '+entry.reports, cnf_code:code, cnf_name:cnf.name});
             entry.status = 'Sent';
@@ -7604,7 +7613,7 @@ async function monRun_(testTo){
     try{
       const p = {to_email: testTo ? parseEmails_(testTo).join(',') : x.r.to.join(','), cc_email: testTo ? '' : x.r.cc.join(','),
         subject: (testTo?'[TEST] ':'') + monTpl_().subject, html_body: monBodyHtml_(x.c),
-        from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+        from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
       for(let k=1;k<=3;k++){ p['attach'+k] = ''; p['attach'+k+'_name'] = ''; }
       entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Monday Pending Stock Reminder', cnf_code:String(x.c.code), cnf_name:x.c.name}); entry.status = 'Sent';
     }catch(e){ entry.status = 'Failed'; entry.msg = (e&&e.message)||String(e); }
@@ -8498,7 +8507,7 @@ function ExclusionCard_(){
   const list = USER_EXCL_.slice().sort((a,b)=> String(a.cnf).localeCompare(String(b.cnf)) || String(a.code).localeCompare(String(b.code)));
   return `<div class="panel-card">
     <h4>Exclude Products from Reports</h4>
-    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">Product already audited or not relevant? Exclude it here and it is <b>left out of every report and export</b> — stock views, e-mail body reports, Comparison and Excel downloads. Choose <b>All CNFs</b> or one CNF, search by product code or name, and click <b>Exclude</b>. Reports refresh automatically. Remove an exclusion any time to bring the product back.</p>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">Product already audited or not relevant? Exclude it here and it is <b>left out of every report and export</b>, and stays excluded in every future report until you tick <b>Include</b> against it below — stock views, e-mail body reports, Comparison and Excel downloads. Choose <b>All CNFs</b> or one CNF, search by product code or name, and click <b>Exclude</b>. Reports refresh automatically. Tick <b>Include</b> against a product to bring it back.</p>
     <div class="formgrid" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:end;">
       <div class="fg"><label>Exclude for</label><select id="exScope"><option value="ALL">All CNFs</option>${cnfs.map(c=>`<option value="${escapeHtml(String(c.code))}">${escapeHtml(c.name)} (${escapeHtml(String(c.code))})</option>`).join('')}</select></div>
       <div class="fg"><label>Search product (code or name)</label><input type="text" id="exSearch" placeholder="e.g. 100748 or SPICES - COMBO" autocomplete="off"></div>
@@ -8506,17 +8515,50 @@ function ExclusionCard_(){
     <div id="exResults" style="margin-top:8px;"></div>
     <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
       <div style="font-weight:700;font-size:13px;">Active exclusions <span style="font-family:var(--mono);font-weight:400;color:var(--wheat-dim);">(${list.length})</span></div>
-      ${list.length?`<button class="btn btn-ghost btn-sm" id="exClear">Remove all</button>`:''}
+      <div style="display:flex;gap:8px;">${list.length?`<button class="btn btn-dark btn-sm" id="exView">👁 View Excluded Products</button><button class="btn btn-ghost btn-sm" id="exClear">Remove all</button>`:''}</div>
     </div>
     ${list.length ? `<div style="overflow:auto;margin-top:8px;"><table class="tbl" style="width:100%;font-size:12.5px;border-collapse:collapse;">
-      <thead><tr><th style="text-align:left;padding:6px 8px;">Product code</th><th style="text-align:left;padding:6px 8px;">Product name</th><th style="text-align:left;padding:6px 8px;">Excluded for</th><th style="text-align:left;padding:6px 8px;">Added on</th><th></th></tr></thead>
+      <thead><tr><th style="text-align:left;padding:6px 8px;">Product code</th><th style="text-align:left;padding:6px 8px;">Product name</th><th style="text-align:left;padding:6px 8px;">Excluded for</th><th style="text-align:left;padding:6px 8px;">Added on</th><th style="text-align:right;padding:6px 8px;">Include again</th></tr></thead>
       <tbody>${list.map((x,i)=>`<tr style="border-top:1px solid var(--line);">
         <td style="padding:6px 8px;font-family:var(--mono);">${escapeHtml(String(x.code))}</td><td style="padding:6px 8px;">${escapeHtml(x.name||'')}</td>
         <td style="padding:6px 8px;">${x.cnf==='ALL'?'<b>All CNFs</b>':escapeHtml(nm(x.cnf))+' ('+escapeHtml(String(x.cnf))+')'}</td>
         <td style="padding:6px 8px;font-family:var(--mono);font-size:11.5px;">${escapeHtml(x.at||'')}</td>
-        <td style="padding:6px 8px;text-align:right;"><button class="btn btn-ghost btn-sm" data-exdel="${escapeHtml(String(x.cnf))}|${escapeHtml(String(x.code))}">Remove</button></td></tr>`).join('')}</tbody></table></div>`
+        <td style="padding:6px 8px;text-align:right;"><label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-weight:600;"><input type="checkbox" data-exdel="${escapeHtml(String(x.cnf))}|${escapeHtml(String(x.code))}"> Include</label></td></tr>`).join('')}</tbody></table></div>`
       : `<div style="margin-top:8px;font-size:12.5px;color:var(--ink-soft);">No products excluded — every submitted product appears in the reports.</div>`}
-  </div>`;
+  </div>${state.exViewOpen ? ExclViewModal_() : ''}`;
+}
+// one row per excluded product, with where it sits today
+function exclRows_(){
+  const cnfs = (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c));
+  const nm = c => (cnfs.find(x=>String(x.code)===String(c))||{}).name || c;
+  return USER_EXCL_.map(x=>{
+    const code = String(x.code).trim(), pr = (state.masters.products||[]).find(p=>String(p.code).trim()===code) || {};
+    const scope = x.cnf==='ALL' ? cnfs : cnfs.filter(c=>String(c.code)===String(x.cnf));
+    let held = 0, kg = 0;
+    scope.forEach(c=>{ const sub = latestSubmissionFor(c.code); const its = ((sub&&sub.items)||[]).filter(it=>String(it.code).trim()===code); if(its.length){ held++; kg += its.reduce((a,it)=>a+(Number(it.kgQty)||0),0); } });
+    return {code, name:x.name||pr.name||'', category:pr.category||'', scope: x.cnf==='ALL' ? 'All CNFs' : nm(x.cnf)+' ('+x.cnf+')', all:x.cnf==='ALL', at:x.at||'', held, kg};
+  }).sort((a,b)=>(b.all-a.all) || a.code.localeCompare(b.code));
+}
+function ExclViewModal_(){
+  const rows = exclRows_(), nAll = rows.filter(r=>r.all).length, kgT = rows.reduce((a,r)=>a+r.kg,0);
+  const kpi = (n,t,c)=>`<div style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:${c};">${n}</div><div style="font-size:11.5px;color:var(--ink-soft);">${t}</div></div>`;
+  return `<div class="modal-bg dark" id="exViewBg"><div class="modal-dark" style="max-width:1020px;width:96vw;max-height:90vh;overflow:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <h3 style="margin:0;">Excluded Products</h3>
+      <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" id="exXlsx">⬇ Download Excel</button><button class="btn btn-dark btn-sm" id="exViewClose">✕ Close</button></div>
+    </div>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 12px;line-height:1.5;">These products are left out of every report, e-mail and export. To bring one back, tick <b>Include</b> against it in the list on this page.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      ${kpi(rows.length,'Products excluded','var(--surface-text)')}${kpi(nAll,'Excluded for all CNFs','#e8833a')}${kpi(rows.length-nAll,'Excluded for one CNF','#2f7de1')}${kpi(Math.round(kgT).toLocaleString('en-IN')+' kg','Stock of these products held now (not in reports)','#8a94a0')}
+    </div>
+    <input type="text" id="exViewQ" placeholder="Search code, name or category…" autocomplete="off" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);margin-bottom:10px;">
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>Product code</th><th>Product name</th><th>Category</th><th>Excluded for</th><th>Added on</th><th style="text-align:right;">CNFs holding it</th><th style="text-align:right;">Stock held (kg)</th></tr></thead><tbody id="exViewBody">
+    ${rows.map(r=>`<tr data-t="${escapeHtml((r.code+' '+r.name+' '+r.category+' '+r.scope).toLowerCase())}">
+      <td style="font-family:var(--mono);font-weight:700;">${escapeHtml(r.code)}</td><td><b>${escapeHtml(r.name)}</b></td><td style="font-size:12px;">${escapeHtml(r.category||'—')}</td>
+      <td style="font-size:12px;">${r.all?'<span style="color:#e8833a;font-weight:700;">All CNFs</span>':escapeHtml(r.scope)}</td><td style="font-family:var(--mono);font-size:12px;">${escapeHtml(r.at)}</td>
+      <td style="text-align:right;">${r.held}</td><td style="text-align:right;">${r.kg?Math.round(r.kg).toLocaleString('en-IN'):'—'}</td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center;padding:18px;">No products are excluded.</td></tr>'}
+    </tbody></table></div>
+  </div></div>`;
 }
 function exclChanged_(){
   saveUserExcl_();
@@ -8529,6 +8571,19 @@ function exclChanged_(){
 }
 function bindExclusion_(){
   const q = document.getElementById('exSearch'); if(!q) return;
+  const ev = document.getElementById('exView'); if(ev) ev.onclick = ()=>{ state.exViewOpen = true; render(); };
+  const evc = document.getElementById('exViewClose'); if(evc) evc.onclick = ()=>{ state.exViewOpen = false; render(); };
+  const evb = document.getElementById('exViewBg'); if(evb) evb.onclick = e=>{ if(e.target===evb){ state.exViewOpen = false; render(); } };
+  const evq = document.getElementById('exViewQ'); if(evq) evq.oninput = ()=>{ const t = evq.value.trim().toLowerCase(); document.querySelectorAll('#exViewBody tr[data-t]').forEach(tr=>{ tr.style.display = !t || tr.dataset.t.includes(t) ? '' : 'none'; }); };
+  const evx = document.getElementById('exXlsx'); if(evx) evx.onclick = async ()=>{
+    const rows = exclRows_(); if(!rows.length){ showToast('Nothing to export'); return; }
+    try{
+      const wb = await buildXlsxWorkbook({title:'Excluded Products', subtitle:`Left out of every report, e-mail and export · generated ${fmtIST_(new Date().toISOString())}`,
+        headers:['Product code','Product name','Category','Excluded for','Added on','CNFs holding it','Stock held (kg)'],
+        rows: rows.map(r=>[r.code, r.name, r.category, r.scope, r.at, r.held, Math.round(r.kg*100)/100])});
+      await saveOrDownloadRealXlsx(`excluded-products-${fmtD(todayISO())}`, wb);
+    }catch(e){ showToast('Could not create the Excel — '+((e&&e.message)||'')); }
+  };
   const scope = document.getElementById('exScope'), box = document.getElementById('exResults');
   const show = ()=>{
     const t = q.value.trim().toLowerCase(); box.textContent = '';
@@ -8548,7 +8603,7 @@ function bindExclusion_(){
     });
   };
   q.oninput = show; scope.onchange = show;
-  document.querySelectorAll('[data-exdel]').forEach(b=>b.onclick = ()=>{ const k = b.getAttribute('data-exdel'); USER_EXCL_ = USER_EXCL_.filter(x=>String(x.cnf)+'|'+String(x.code)!==k); exclChanged_(); });
+  document.querySelectorAll('[data-exdel]').forEach(b=>b.onchange = ()=>{ const k = b.getAttribute('data-exdel'); USER_EXCL_ = USER_EXCL_.filter(x=>String(x.cnf)+'|'+String(x.code)!==k); exclChanged_(); });
   const clr = document.getElementById('exClear'); if(clr) clr.onclick = ()=>{ if(!confirm('Remove all exclusions? Every product will appear in the reports again.')) return; USER_EXCL_ = []; exclChanged_(); };
 }
 
