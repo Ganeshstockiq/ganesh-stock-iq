@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.197';
+const APP_VERSION = '2026-12-29.198';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7218,7 +7218,7 @@ function EmailDashboardScreen(){
   <div class="panel-card">
     <h4>Send</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:14px;">
-      ${[['emailjs','EmailJS','From mis.support@ganeshconsumer.com · sender name = Outlook mailbox name · free plan: 50 KB per mail — a mail above 49 KB is sent through Brevo automatically · 200 mails / month per account'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' · mail is sent exactly as designed — no size compromise · 300 mails / day']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1.5px solid ${edVia_()===v?'var(--wheat,#cc8f3f)':'var(--line)'};border-radius:12px;padding:10px 14px;cursor:${ed.running?'default':'pointer'};${edVia_()===v?'background:rgba(204,143,63,.10);':''}"><input type="radio" name="edVia" data-edvia value="${v}" ${edVia_()===v?'checked':''} ${ed.running?'disabled':''} style="margin-top:3px;"><span><b style="font-size:13.5px;">Send with ${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);line-height:1.5;">${d}</span></span></label>`).join('')}
+      ${[['emailjs','EmailJS','From mis.support@ganeshconsumer.com · sender name = Outlook mailbox name · free plan: 50 KB per mail — a mail above 49 KB is compacted (checked to look identical) — if that is not possible it goes through Brevo · 200 mails / month per account'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' · mail is sent exactly as designed — no size compromise · 300 mails / day']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1.5px solid ${edVia_()===v?'var(--wheat,#cc8f3f)':'var(--line)'};border-radius:12px;padding:10px 14px;cursor:${ed.running?'default':'pointer'};${edVia_()===v?'background:rgba(204,143,63,.10);':''}"><input type="radio" name="edVia" data-edvia value="${v}" ${edVia_()===v?'checked':''} ${ed.running?'disabled':''} style="margin-top:3px;"><span><b style="font-size:13.5px;">Send with ${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);line-height:1.5;">${d}</span></span></label>`).join('')}
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
       <input type="text" id="edTestTo" value="${escapeHtml(ed.testTo||'')}" placeholder="your@email — send a test copy here first" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
@@ -7359,18 +7359,44 @@ async function edEjsPost_(a, params){
 const EJS_MAX_BYTES_ = 47000;
 const EJS_AUTO_BREVO_BYTES_ = 49*1024;   // a mail above 49 KB goes through Brevo automatically
 function ejsBytes_(o){ try{ return new TextEncoder().encode(JSON.stringify(o)).length; }catch(e){ return JSON.stringify(o).length; } }
-function shrinkMailHtml_(h){
-  h = String(h||'').replace(/<!--[^]*?-->/g,'').replace(/>\s+</g,'><').replace(/ face="Calibri, Arial, sans-serif"/g,' face="Calibri"').replace(/font-family:Calibri,Arial,sans-serif;/g,'font-family:Calibri,Arial;');
-  return h;
+function shrinkMailHtml_(h){      // only changes that cannot alter the look: comments and blank space between table tags
+  return String(h||'').replace(/<!--[^]*?-->/g,'').replace(/(<\/?(?:table|tbody|thead|tr|td|th)\b[^>]*>)\s+(?=<)/g,'$1');
 }
 function classifyMailStyles_(h){
   const cnt = new Map();
   (h.match(/<[a-zA-Z][^>]*>/g)||[]).forEach(tag=>{ if(/\sclass=/.test(tag)) return; const m = tag.match(/\sstyle="([^"]{36,})"/); if(m) cnt.set(m[1], (cnt.get(m[1])||0)+1); });
   const map = new Map(); let n = 0, css = '';
-  [...cnt.entries()].filter(([k,v])=>v>=2).sort((a,b)=>b[0].length*b[1]-a[0].length*a[1]).forEach(([k])=>{ const c = 'm'+(n++).toString(36); map.set(k,c); css += '.'+c+'{'+k.replace(/&quot;/g,"'")+'}'; });
+  [...cnt.entries()].filter(([k,v])=>v>=2).sort((a,b)=>b[0].length*b[1]-a[0].length*a[1]).forEach(([k])=>{ const c = 'eml'+(n++).toString(36); map.set(k,c); css += '.'+c+'{'+k.replace(/&quot;/g,"'")+'}'; });
   if(!map.size) return h;
   const out = h.replace(/<[a-zA-Z][^>]*>/g, tag=>{ if(/\sclass=/.test(tag)) return tag; return tag.replace(/\sstyle="([^"]{36,})"/, (m0,st)=>map.has(st) ? ' class="'+map.get(st)+'"' : m0); });
   return '<style>'+css+'</style>'+out;
+}
+// Draws the original and the compacted mail in a hidden frame and compares every element's text, colours, fonts,
+// borders, spacing and size. Returns true only when the two are identical.
+function mailLooksSame_(htmlA, htmlB){
+  let fr = null;
+  const sig = (html)=>{
+    fr.contentDocument.open(); fr.contentDocument.write('<!doctype html><html><body style="margin:0;width:900px;">'+html+'</body></html>'); fr.contentDocument.close();
+    const w = fr.contentWindow, d = fr.contentDocument, out = [];
+    const P = ['color','backgroundColor','fontSize','fontWeight','fontStyle','textAlign','verticalAlign','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderTopColor','borderRightColor','borderBottomColor','borderLeftColor','borderTopStyle','textDecorationLine','lineHeight'];
+    d.body.querySelectorAll('*').forEach(el=>{ if(el.tagName==='STYLE') return; const cs = w.getComputedStyle(el);
+      out.push(el.tagName+'|'+P.map(k=>cs[k]).join(',')+'|'+(cs.fontFamily||'').split(',')[0]+'|'+el.offsetWidth+'x'+el.offsetHeight+'|'+(el.children.length?'':(el.textContent||'').trim())); });
+    return out;
+  };
+  try{
+    fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:900px;border:0;visibility:hidden;'; document.body.appendChild(fr);
+    const a = sig(htmlA), b = sig(htmlB);
+    return a.length===b.length && a.every((x,i)=>x===b[i]);
+  }catch(e){ return false; }
+  finally{ if(fr && fr.parentNode) fr.parentNode.removeChild(fr); }
+}
+function compactMailForEmailJs_(params){          // returns a compacted copy only if it fits AND looks identical; otherwise null
+  const orig = String(params.html_body||'');
+  const t1 = Object.assign({}, params, {html_body: shrinkMailHtml_(orig)});
+  if(ejsBytes_(t1) <= EJS_AUTO_BREVO_BYTES_ && mailLooksSame_(orig, t1.html_body)) return t1;
+  const t2 = Object.assign({}, params, {html_body: classifyMailStyles_(t1.html_body)});
+  if(ejsBytes_(t2) <= EJS_AUTO_BREVO_BYTES_ && mailLooksSame_(orig, t2.html_body)) return t2;
+  return null;
 }
 function fitForEmailJs_(params){
   if(ejsBytes_(params) <= EJS_MAX_BYTES_) return params;
@@ -7384,10 +7410,12 @@ async function edSendMail_(cfg, params){
     await edSendBrevo_(cfg, params); return 'Brevo';
   }
   const accs = edAccounts_(cfg);
-  if(ejsBytes_(params) > EJS_AUTO_BREVO_BYTES_ && cfg.brevoToken){       // too big for EmailJS free plan — Brevo sends the full, uncompacted mail
-    await edSendBrevo_(cfg, params); return 'Brevo (large mail)';
+  if(ejsBytes_(params) > EJS_AUTO_BREVO_BYTES_){
+    const c = compactMailForEmailJs_(params);                              // 1) try EmailJS with a compacted copy that is checked to look identical
+    if(c) params = c;
+    else if(cfg.brevoToken){ await edSendBrevo_(cfg, params); return 'Brevo (large mail)'; }   // 2) not possible without a visible change — Brevo sends the original
+    else params = fitForEmailJs_(params);                                  // 3) no Brevo set up: compact anyway rather than fail
   }
-  params = fitForEmailJs_(params);                                          // only if Brevo is not set up: compact instead of failing
   if(!accs.length){
     throw new Error('No EmailJS account is set up (Admin → Email Configuration → Advanced)');
   }
