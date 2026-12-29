@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.200';
+const APP_VERSION = '2026-12-29.202';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2573,6 +2573,22 @@ function allCurrentStockRows(cnfFilterList, raw){
 /* ---------------- Render root ---------------- */
 // Layout self-repair: after every screen is drawn, any table cell whose text spills past its own box
 // (and would overlap the next column) is switched to wrapped text automatically. Safe on every screen.
+// Approved / Pending orders (SAP file): kept in this browser so it need not be uploaded again after a refresh
+const ORD_KEY_ = 'gsi_orders_v1';
+function ordersPersist_(){ try{ localStorage.setItem(ORD_KEY_, JSON.stringify(state.pendingOrdersOverride)); }catch(e){} }
+let _ordRestored = false;
+function ordersRestore_(){
+  if(_ordRestored) return; _ordRestored = true;
+  if(state.pendingOrdersOverride) return;
+  try{ const o = JSON.parse(localStorage.getItem(ORD_KEY_)||'null'); if(o && o.lookup && o.count){ state.pendingOrdersOverride = o; state.emailAuto = true; } }catch(e){}
+}
+async function ordersLoadFile_(file){
+  const rows = await parseOrdersBulkFile(file);
+  const built = buildOrdersLookup(rows);
+  state.pendingOrdersOverride = { count: rows.length, fileName: file.name, lookup: built.lookup, at: istStamp_() };
+  state.emailAuto = true; ordersPersist_();
+  return {rows, built};
+}
 let _lfTimer = 0;
 function autoFixLayout_(){
   try{
@@ -2591,6 +2607,7 @@ function autoFixLayout_(){
 function scheduleLayoutFix_(){ clearTimeout(_lfTimer); _lfTimer = setTimeout(()=>requestAnimationFrame(autoFixLayout_), 60); }
 window.addEventListener('resize', scheduleLayoutFix_);
 function render(){
+  ordersRestore_();
   const app = document.getElementById('app');
   if(!state.loaded || state.loadingActive){ app.innerHTML = LoadingScreen(); return; }
   // A browser tab left open across midnight never finds out the calendar
@@ -7169,6 +7186,26 @@ function istStamp_(){
   const d = new Date();
   return fmtD(localDateISO(new Date(d.toLocaleString('en-US',{timeZone:'Asia/Kolkata'})))) + ' ' + d.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false}) + ' IST';
 }
+function edOrdersCard_(){
+  const o = state.pendingOrdersOverride;
+  const ok = !!o;
+  return `<div class="panel-card" style="border-left:5px solid ${ok?'#1e8449':'#d9822b'};">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div style="min-width:260px;flex:1;">
+        <h4 style="margin:0 0 4px;">Approved &amp; Pending Orders <span style="font-size:11px;font-weight:800;border-radius:99px;padding:3px 10px;margin-left:6px;${ok?'color:#1e8449;background:#1e84491a;border:1px solid #1e844966;':'color:#b4620c;background:#d9822b1a;border:1px solid #d9822b66;'}">${ok?'Loaded':'Not uploaded'}</span></h4>
+        <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.6;">${ok
+          ? `<b>${escapeHtml(o.fileName||'orders file')}</b> · ${Number(o.count).toLocaleString('en-IN')} rows${o.at?' · loaded '+escapeHtml(o.at):''}<br>Used in every mail: <b>Approved Order, Pending Order</b> and <b>Order To Be Taken</b>. It stays in this browser — upload a new file only when the SAP figures change.`
+          : `Upload the SAP orders file (<b>Plant, Material, Approved Order, Unapproved Order</b> — all CNFs in one file). Until then these columns show <b>0</b> in the e-mails.`}</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="file" id="edOrdFile" accept=".xlsx,.xls" style="display:none;">
+        <button class="btn btn-primary btn-sm" id="edOrdBtn">⬆ ${ok?'Upload new file':'Upload Approved/Pending file'}</button>
+        ${ok?'<button class="btn btn-ghost btn-sm" id="edOrdClear">Remove</button>':''}
+      </div>
+    </div>
+    <div id="edOrdMsg" style="margin-top:8px;font-size:12px;color:var(--ink-soft);"></div>
+  </div>`;
+}
 function EmailDashboardScreen(){
   const ed = edState_(), cfg = edCfg_();
   const keysOk = edKeysOk_(cfg);
@@ -7193,6 +7230,7 @@ function EmailDashboardScreen(){
   };
   return `
   ${mailUsageCards_()}
+  ${edOrdersCard_()}
   <div class="panel-card">
     <h4>Email Dashboard — CNF-wise Reports</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master), <b>Cc</b> = its mapped employees (Admin → Employee Mapping) + the Default CC List (Admin → Email Configuration). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
@@ -7224,6 +7262,7 @@ function EmailDashboardScreen(){
   </div>
   <div class="panel-card">
     <h4>Send</h4>
+    ${state.pendingOrdersOverride ? '' : `<div style="background:#fdecea;border:1px solid #f1b9b2;color:#8a1f11;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:12px;">⚠ Approved / Pending Orders file is not uploaded — <b>Approved Order, Pending Order</b> will show <b>0</b> and <b>Order To Be Taken</b> will equal the full stock. Upload it in the card above first.</div>`}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:14px;">
       ${[['emailjs','EmailJS','From mis.support@ganeshconsumer.com · sender name = Outlook mailbox name · free plan: 50 KB per mail — a mail above 49 KB is compacted (checked to look identical) — if that is not possible it goes through Brevo · 200 mails / month per account'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' · mail is sent exactly as designed — no size compromise · 300 mails / day']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1.5px solid ${edVia_()===v?'var(--wheat,#cc8f3f)':'var(--line)'};border-radius:12px;padding:10px 14px;cursor:${ed.running?'default':'pointer'};${edVia_()===v?'background:rgba(204,143,63,.10);':''}"><input type="radio" name="edVia" data-edvia value="${v}" ${edVia_()===v?'checked':''} ${ed.running?'disabled':''} style="margin-top:3px;"><span><b style="font-size:13.5px;">Send with ${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);line-height:1.5;">${d}</span></span></label>`).join('')}
     </div>
@@ -7845,6 +7884,17 @@ function bindEmailDash_(){
   const none = document.getElementById('edNone'); if(none) none.onclick = ()=>{ ed.sel = []; ed.confirm = false; render(); };
   const tt = document.getElementById('edTestTo'); if(tt) tt.oninput = ()=>{ ed.testTo = tt.value; };
   document.querySelectorAll('[data-edvia]').forEach(el=>el.onchange=()=>{ if(el.checked){ ed.via = el.value; lsSet('edVia', el.value); ed.confirm = false; render(); } });
+  const ob = document.getElementById('edOrdBtn'), of_ = document.getElementById('edOrdFile');
+  if(ob && of_){
+    ob.onclick = ()=>of_.click();
+    of_.onchange = async ()=>{
+      const f = of_.files[0]; of_.value = ''; if(!f) return;
+      const m = document.getElementById('edOrdMsg'); if(m) m.textContent = 'Reading file…';
+      try{ const {rows, built} = await ordersLoadFile_(f); showToast(`✓ ${rows.length} order row(s) loaded`); render(); }
+      catch(e){ if(m) m.innerHTML = '<span style="color:var(--red);">'+escapeHtml((e&&e.message)||'Could not read that file')+'</span>'; }
+    };
+  }
+  const oc = document.getElementById('edOrdClear'); if(oc) oc.onclick = ()=>{ state.pendingOrdersOverride = null; try{ localStorage.removeItem(ORD_KEY_); }catch(e){} render(); };
   const test = document.getElementById('edTest'); if(test) test.onclick = ()=>edRun_(ed.testTo || '');
   const go = document.getElementById('edGo'); if(go) go.onclick = ()=>{ ed.confirm = true; render(); };
   const cancel = document.getElementById('edCancel'); if(cancel) cancel.onclick = ()=>{ ed.confirm = false; render(); };
@@ -8785,7 +8835,7 @@ function bindExclusion_(){
   const scope = document.getElementById('exScope'), box = document.getElementById('exResults');
   const show = ()=>{
     const t = q.value.trim().toLowerCase(); box.textContent = '';
-    if(t.length<2){ return; }
+    if(t.length<2){ box.innerHTML = '<div style="font-size:12.5px;color:var(--ink-soft);">Type at least <b>2 letters or digits</b> of the product code or name — matching products appear here, each with an <b>Exclude</b> button on the right.</div>'; return; }
     let prods = (state.masters.products||[]);
     if(scope.value!=='ALL'){ const sub = latestSubmissionFor(scope.value); const have = new Set(((sub&&sub.items)||[]).map(i=>String(i.code).trim())); prods = prods.filter(p=>have.has(String(p.code).trim())); }
     const hit = prods.filter(p=>String(p.code).toLowerCase().includes(t) || String(p.name||'').toLowerCase().includes(t)).slice(0,12);
@@ -8800,7 +8850,7 @@ function bindExclusion_(){
       row.appendChild(lab); row.appendChild(b); box.appendChild(row);
     });
   };
-  q.oninput = show; scope.onchange = show;
+  q.oninput = show; scope.onchange = show; show();
   document.querySelectorAll('[data-exdel]').forEach(b=>b.onchange = ()=>{ const k = b.getAttribute('data-exdel'); USER_EXCL_ = USER_EXCL_.filter(x=>String(x.cnf)+'|'+String(x.code)!==k); exclChanged_(); });
   const clr = document.getElementById('exClear'); if(clr) clr.onclick = ()=>{ if(!confirm('Remove all exclusions? Every product will appear in the reports again.')) return; USER_EXCL_ = []; exclChanged_(); };
 }
@@ -12160,10 +12210,7 @@ function bindGlobal(){
       const prog = document.getElementById('ordersUploadProg');
       if(prog){ prog.style.display='block'; prog.textContent = 'Reading file…'; }
       try{
-        const rows = await parseOrdersBulkFile(file);
-        const built = buildOrdersLookup(rows);
-        state.pendingOrdersOverride = { count: rows.length, fileName: file.name, lookup: built.lookup };
-        state.emailAuto = true;
+        const {rows, built} = await ordersLoadFile_(file);
         if(prog) prog.style.display='none';
         showToast(`✓ ${rows.length} row(s) loaded${built.duplicateLines?` (${built.duplicateLines} split line(s) added together)`:''} — Email Body Report is ready, and "Export Report" now downloads the detailed file`);
         render();
