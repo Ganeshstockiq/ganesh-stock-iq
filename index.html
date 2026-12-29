@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.178';
+const APP_VERSION = '2026-12-29.180';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4258,14 +4258,14 @@ function AdminPanel(){
     ['cnfs','CNF Master'],['products','Product Master'],['selflife','Self-Life & Thresholds'],['safety','Safety Stock'],
     ['misusers','MIS Users'],['adminusers','Admin Users'],['scusers','Sales Coordinators'],
     ['reports','Report Builder'],
-    ['messages','Messages to CNFs'],['empmap','Employee Mapping'],['emailconfig','Email Configuration'],['emaillog','Email Follow-up'],
+    ['messages','Messages to CNFs'],['empmap','Employee Mapping'],['emailconfig','Email Configuration'],['emaillog','Email Follow-up'],['mailrep','Email Report'],
     ['api','API Connection'],['audit','Audit Log'],['import','Import Backup'],
   ];
   const navBtn = ([k,l])=>`<button class="navitem ${state.adminScreen===k?'active':''}" data-adminnav="${k}"><span class="dot"></span>${l}</button>`;
   const screens = {
     cnfs:AdminCnfs, products:AdminProducts, selflife:AdminSelfLife, safety:AdminSafety,
     misusers:AdminMisUsers, adminusers:AdminAdminUsers, scusers:AdminScUsers, reports:AdminReportBuilder,
-    messages:MessagingScreen, empmap:EmployeeMappingScreen, emailconfig:EmailConfigScreen, emaillog:EmailFollowUpScreen,
+    messages:MessagingScreen, empmap:EmployeeMappingScreen, emailconfig:EmailConfigScreen, emaillog:EmailFollowUpScreen, mailrep:MailReportScreen,
     api:AdminApi, audit:AdminAudit, import:AdminImport
   };
   return `<div class="console">
@@ -4278,9 +4278,9 @@ function AdminPanel(){
       <div class="grp">Reports</div>
       ${nav.slice(7,8).map(navBtn).join('')}
       <div class="grp">Communication</div>
-      ${nav.slice(8,12).map(navBtn).join('')}
+      ${nav.slice(8,13).map(navBtn).join('')}
       <div class="grp">System</div>
-      ${nav.slice(12).map(navBtn).join('')}
+      ${nav.slice(13).map(navBtn).join('')}
       <div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--line);">
         <div style="font-family:var(--mono);font-size:10px;color:var(--wheat-dim);padding:0 10px 6px;">Signed in as ${state.adminUser.name}</div>
         <button class="navitem" id="btnAdminLogout"><span class="dot"></span>Log out</button>
@@ -4372,6 +4372,7 @@ function EmailConfigScreen(){
       <div style="display:flex;flex-wrap:wrap;"><span style="font-size:11px;width:34px;color:var(--ink-soft);">To:</span>${chk(k+'ToCnf','CNF')}${chk(k+'ToEmployees','Mapped employees')}</div>
       <div style="display:flex;flex-wrap:wrap;"><span style="font-size:11px;width:34px;color:var(--ink-soft);">Cc:</span>${chk(k+'CcEmployees','Mapped employees')}${chk(k+'CcDefault','Default CC list')}</div>${extra||''}</div>`;
   return `
+  ${mailUsageCards_()}
   <div class="panel-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
       <h4 style="margin:0;">Email Configuration</h4><button class="btn btn-primary btn-sm" data-saveemailcfg>Save Email Configuration</button>
@@ -4390,6 +4391,10 @@ function EmailConfigScreen(){
     <h4>E-mail Templates</h4>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
       <input type="email" id="tplTestTo" value="${E(state.tplTestTo||'')}" placeholder="your@email — test mails are sent here" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 10px;">
+      <button class="btn btn-dark btn-sm" data-sendertest="ejs">✉ Test EmailJS only</button>
+      <button class="btn btn-dark btn-sm" data-sendertest="brevo">✉ Test Brevo only</button>
     </div>
     <div id="tplTestResult" style="margin:-6px 0 12px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
     ${tpl({key:'mon', title:'Monday Pending Stock Reminder', when:'Sent every Monday 10:00 AM IST — goes to CNFs that have not submitted stock in the last 7 days (CNFs without an e-mail are skipped).', enabledKey:'monEnabled', dflt:true, subId:'cfgMonSubject', bodyId:'cfgMonBody', sub:mon.subject, body:mon.body, rows:11, ph:['CNF_NAME','CNF_CODE'], fmt:true, resetKey:'mon'})}
@@ -4411,6 +4416,7 @@ function EmailConfigScreen(){
         </div>
         <div style="padding:8px 0;border-top:1px solid var(--line);">
           <div style="font-weight:700;font-size:12.5px;margin-bottom:2px;">EmailJS accounts (used by Email Dashboard and Monday Reminder)</div>
+          <div class="fg" style="max-width:260px;margin-bottom:10px;"><label>EmailJS monthly reset day (1–31) — used for the usage card</label><input type="number" min="1" max="31" id="cfgEjsResetDay" value="${E(cfg.ejsResetDay||30)}"></div>
           <p style="color:var(--ink-soft);font-size:12px;margin:0 0 8px;">Account 1 is built in and used first. Add more only if you want a backup when its monthly limit is reached.</p>
           ${[1,2,3,4].map(n=>{ const k = n===1?'':String(n); return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;"><div style="font-weight:700;font-size:12px;margin-bottom:6px;">Account ${n}${n===1?' (used first)':''}</div>
             <div class="formgrid" style="grid-template-columns:repeat(3,1fr);gap:8px;">
@@ -4508,7 +4514,7 @@ function cfgDraft_(){
   [['senderName','cfgSenderName'],['senderEmail','cfgSenderEmail'],['replyTo','cfgReplyTo'],['defaultCc','cfgDefaultCc'],
    ['overdueSubject','cfgOverdueSubject'],['overdueBody','cfgOverdueBody'],['ageingSubject','cfgAgeingSubject'],['ageingBody','cfgAgeingBody'],
    ['safetySubject','cfgSafetySubject'],['safetyBody','cfgSafetyBody'],['reportSubject','cfgReportSubject'],['reportBody','cfgReportBody'],
-   ['monSubject','cfgMonSubject'],['monBody','cfgMonBody']].forEach(([k,id])=>set(k,id,false));
+   ['monSubject','cfgMonSubject'],['monBody','cfgMonBody'],['ejsResetDay','cfgEjsResetDay']].forEach(([k,id])=>set(k,id,false));
   const tok = val('cfgMailToken'); if(tok!==null){ state.emailConfig.brevoToken = tok.trim(); state.emailConfig.trackToken = tok.trim(); }
   ['', '2','3','4'].forEach(n=>{ set('ejsPublicKey'+n,'cfgEjsPublic'+n,true); set('ejsService'+n,'cfgEjsService'+n,true); set('ejsTemplate'+n,'cfgEjsTemplate'+n,true); });
 }
@@ -4528,8 +4534,40 @@ async function tplTest_(type, btn){
     const p = {to_email: to.join(','), cc_email:'', subject:'[TEST] '+(pv.subject||'(no subject)'), html_body: html,
       from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
     for(let k=1;k<=3;k++){ p['attach'+k]=''; p['attach'+k+'_name']=''; }
-    await edSendMail_(cfg, p);
-    say('✓ Test mail sent to '+to.join(', ')+' — check the inbox (and Spam)', true);
+    const via = await edSendLogged_(cfg, p, {mode:'Test', source:'Template test — '+type});
+    say('✓ Test mail sent to '+to.join(', ')+' via '+(via==='Brevo'?'Brevo':'EmailJS account '+via)+' — check the inbox (and Spam)', true);
+  }catch(e){ say('⚠ '+((e&&e.message)||'Send failed'), false); }
+  btn.disabled = false; btn.textContent = old;
+}
+// Test ONE sender on its own (no fail-over), so each connection can be checked separately
+async function senderTest_(which, btn){
+  const out = document.getElementById('tplTestResult');
+  const say = (t, ok) => { if(out){ out.textContent = t; out.style.color = ok ? '#1e8449' : '#c0392b'; } showToast(t); };
+  const to = parseEmails_((document.getElementById('tplTestTo')||{}).value || '');
+  if(!to.length){ say('⚠ Enter a valid test e-mail address above', false); return; }
+  cfgDraft_();
+  const cfg = edCfg_();
+  const old = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
+  const name = which==='ejs' ? 'EmailJS' : 'Brevo';
+  const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">${ED_HEADER_NOTE}<p style="margin:0 0 12px 0;"><b>${name} test OK ✔</b></p><p style="margin:0 0 12px 0;">This test mail was sent only through <b>${name}</b> at ${escapeHtml(istStamp_())}. If you can read it, ${name} is working.</p>${ED_FOOTER}</div>`;
+  const p = {to_email: to.join(','), cc_email:'', subject:`[TEST] ${name} connection test`, html_body: html,
+    from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+  for(let k=1;k<=3;k++){ p['attach'+k]=''; p['attach'+k+'_name']=''; }
+  try{
+    if(which==='ejs'){
+      const a = edAccounts_(cfg)[0]; if(!a) throw new Error('No EmailJS account is set up');
+      const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({service_id:a.svc, template_id:a.tpl, user_id:a.pub, template_params:p})});
+      const t = await r.text();
+      if(!r.ok) throw new Error(`EmailJS account ${a.n}: ${(t||('HTTP '+r.status)).slice(0,200)}`);
+      mailLog_({mode:'Test', source:'Connection test — EmailJS'}, p, a.n, null);
+      say(`✓ EmailJS (account ${a.n}) accepted the mail — check the inbox of ${to.join(', ')} (and Spam)`, true);
+    }else{
+      if(!cfg.brevoToken) throw new Error('Paste the Mail secret token above and click Save first');
+      await edSendBrevo_(cfg, p);
+      mailLog_({mode:'Test', source:'Connection test — Brevo'}, p, 'Brevo', null);
+      say(`✓ Brevo accepted the mail — check the inbox of ${to.join(', ')} (and Spam)`, true);
+    }
   }catch(e){ say('⚠ '+((e&&e.message)||'Send failed'), false); }
   btn.disabled = false; btn.textContent = old;
 }
@@ -6132,9 +6170,9 @@ function AdminAudit(){
 
 /* ================= MIS / BACK OFFICE PANEL ================= */
 function MisPanel(){
-  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['emaildash','Email Dashboard'],['export','Export Centre']];
-  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, emaildash:EmailDashboardScreen, export:MisExport};
-  const noChrome = ['movement','messages','emaillog','emaildash'];
+  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['emaildash','Email Dashboard'],['mailrep','Email Report'],['export','Export Centre']];
+  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, emaildash:EmailDashboardScreen, mailrep:MailReportScreen, export:MisExport};
+  const noChrome = ['movement','messages','emaillog','emaildash','mailrep'];
   return `<div class="console">
     <div class="sidenav-overlay ${state.sideOpen?'open':''}" id="navOverlay"></div>
     <div class="sidenav ${state.sideOpen?'open':''}">
@@ -7017,6 +7055,7 @@ function EmailDashboardScreen(){
     return `<span style="color:var(--ink-soft);">Ready</span>`;
   };
   return `
+  ${mailUsageCards_()}
   <div class="panel-card">
     <h4>Email Dashboard — CNF-wise Reports</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master), <b>Cc</b> = its mapped employees (Admin → Employee Mapping) + the Default CC List (Admin → Email Configuration). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
@@ -7235,7 +7274,7 @@ async function edRun_(testTo){
               subject: `${testTo?'[TEST] ':''}${subjName} — ${cnf.name} (${code}) — ${fmtD(todayISO())}`, html_body: body,
               from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
             for(let i=1;i<=3;i++){ p['attach'+i] = b.atts[i-1] ? b.atts[i-1].data : ''; p['attach'+i+'_name'] = b.atts[i-1] ? b.atts[i-1].name : ''; }
-            entry.acc = await edSendMail_(cfg, p);
+            entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Email Dashboard — '+entry.reports, cnf_code:code, cnf_name:cnf.name});
             entry.status = 'Sent';
           }
         }catch(e){ entry.status = 'Failed'; entry.msg = (e && e.message) || String(e); }
@@ -7254,6 +7293,153 @@ function fmtIST_(iso){
   if(!iso) return '—';
   const d = new Date(iso); if(isNaN(d)) return '—';
   return d.toLocaleString('en-GB',{timeZone:'Asia/Kolkata',hour12:false,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(/\//g,'-').replace(',','') + ' IST';
+}
+/* ---------------- E-mail usage & report ---------------- */
+async function mailRpc_(fn, args){
+  const base = getSupabaseBase(), key = getSupabaseKey();
+  if(!base || !key) throw new Error('The Supabase backend is not connected');
+  const headers = {'Content-Type':'application/json', 'apikey':key};
+  if(/^eyJ/.test(key)) headers['Authorization'] = 'Bearer '+key;
+  const r = await fetch(`${base}/rest/v1/rpc/${fn}`, {method:'POST', headers, body: JSON.stringify(args)});
+  const t = await r.text(); let j = null; try{ j = JSON.parse(t); }catch(e){}
+  if(!j || (j.code && j.message)) throw new Error(j && j.code==='PGRST202' ? 'Report setup is not done yet — run step4-mail-report.sql in Supabase' : 'Report error: '+(j&&j.message||t).slice(0,140));
+  if(j.ok===false) throw new Error(j.error || 'failed');
+  return j;
+}
+function mailTok_(){ const c = edCfg_(); return c.brevoToken || c.trackToken || ''; }
+function mailBy_(){ return state.adminUser ? 'Admin · '+(state.adminUser.name||'') : state.misUser ? 'MIS · '+(state.misUser.name||'') : ''; }
+// write one line to the central e-mail report (fire and forget — never blocks or breaks a send)
+function mailLog_(meta, params, via, err){
+  try{
+    const tok = mailTok_(); if(!tok || !getSupabaseBase()) return;
+    const sender = via==null ? ((err && /^Brevo/.test(err.message||'')) ? 'Brevo' : 'EmailJS') : (via==='Brevo' ? 'Brevo' : 'EmailJS '+via);
+    const row = {mode:meta.mode||'Manual', source:meta.source||'', sender, cnf_code:meta.cnf_code||'', cnf_name:meta.cnf_name||'',
+      to:params.to_email||'', cc:params.cc_email||'', subject:params.subject||'', status: err?'Failed':'Sent', error: err?String(err.message||err).slice(0,200):'', by:mailBy_()};
+    mailRpc_('mail_log_add', {p_token:tok, p_rows:[row]}).then(()=>{ state.mailRep = null; }).catch(()=>{});
+  }catch(e){}
+}
+async function edSendLogged_(cfg, params, meta){
+  try{ const via = await edSendMail_(cfg, params); mailLog_(meta, params, via, null); return via; }
+  catch(e){ mailLog_(meta, params, null, e); throw e; }
+}
+function mailEnsure_(){
+  if(state.mailRep) return;
+  const tok = mailTok_(); if(!tok || !getSupabaseBase()) return;
+  state.mailRep = {loading:true};
+  mailRpc_('mail_report', {p_token:tok, p_days:62})
+    .then(j=>{ state.mailRep = {rows:j.rows||[], at:istStamp_()}; })
+    .catch(e=>{ state.mailRep = {err:(e&&e.message)||String(e), at:istStamp_()}; })
+    .then(()=>{ try{ if(state.role==='admin' && state.adminScreen==='emailconfig') cfgDraft_(); }catch(e){} render(); });
+}
+function mailUsage_(rows){
+  const cfg = edCfg_(), accs = edAccounts_(cfg), nAcc = Math.max(1, accs.length);
+  const today = istDate_(new Date()), [Y,M,D] = today.split('-').map(Number);
+  const rd = Math.min(31, Math.max(1, parseInt(cfg.ejsResetDay,10) || 30));
+  const clamp = (y,m,d)=>Math.min(d, new Date(y,m,0).getDate());
+  let sy = Y, sm = M; if(D < clamp(Y,M,rd)){ sm = M-1; if(sm<1){ sm = 12; sy = Y-1; } }
+  const pad = n=>String(n).padStart(2,'0');
+  const start = `${sy}-${pad(sm)}-${pad(clamp(sy,sm,rd))}`;
+  let ny = sy, nm = sm+1; if(nm>12){ nm = 1; ny++; }
+  const next = `${ny}-${pad(nm)}-${pad(clamp(ny,nm,rd))}`;
+  const ok = r=>r.status==='Sent' || r.status==='Queued';
+  const per = {}; accs.forEach(a=>per[a.n]=0);
+  let ejs = 0, brevo = 0;
+  (rows||[]).forEach(r=>{
+    if(!ok(r)) return;
+    const d = istDate_(r.ts);
+    if(/^EmailJS/.test(r.sender) && d >= start){ ejs++; const n = parseInt(String(r.sender).replace(/\D/g,''),10) || 1; per[n] = (per[n]||0)+1; }
+    if(r.sender==='Brevo' && d === today) brevo++;
+  });
+  return {ejs, ejsLimit:200*nAcc, per, accs, start, next, brevo, brevoLimit:300};
+}
+function mailUsageCards_(){
+  mailEnsure_();
+  const rep = state.mailRep || {}, cfg = edCfg_(), tok = !!mailTok_();
+  const u = rep.rows ? mailUsage_(rep.rows) : null;
+  const tone = pct => pct>=100 ? ['#e74c3c','Limit reached'] : pct>=70 ? ['#f0a21b','Near limit'] : ['#2ecc71','Healthy'];
+  const bar = (used, limit, col) => { const pct = Math.min(100, Math.round(used*100/limit)); return `<div style="height:10px;background:rgba(127,127,127,.22);border-radius:99px;overflow:hidden;"><div style="width:${pct}%;height:100%;border-radius:99px;background:linear-gradient(90deg,${col},${col}cc);"></div></div>`; };
+  const card = (o) => {
+    const pct = u ? Math.round(o.used*100/o.limit) : 0, [col, label] = u ? tone(pct) : ['#8a94a0', !tok ? 'Not tracking' : rep.err ? 'Unavailable' : 'Loading…'];
+    return `<div style="position:relative;overflow:hidden;border:1px solid var(--line);border-radius:16px;padding:16px 18px 14px;background:linear-gradient(135deg,${o.accent}22,transparent 60%);">
+      <div style="position:absolute;left:0;top:0;bottom:0;width:5px;background:${o.accent};"></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div><div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);font-weight:700;">${o.icon} ${o.title}</div>
+        <div style="font-size:11.5px;color:var(--ink-soft);margin-top:2px;">${o.sub}</div></div>
+        <span style="font-size:11px;font-weight:800;color:${col};border:1px solid ${col}66;background:${col}1a;border-radius:99px;padding:3px 10px;white-space:nowrap;">${label}</span>
+      </div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin:12px 0 8px;"><span style="font-size:36px;font-weight:800;line-height:1;color:var(--surface-text);">${u?o.used:'—'}</span><span style="font-size:14px;color:var(--ink-soft);">/ ${o.limit} ${o.unit}</span>${u?`<span style="margin-left:auto;font-size:13px;font-weight:700;color:${col};">${pct}%</span>`:''}</div>
+      ${u ? bar(o.used, o.limit, col) : bar(0, o.limit, col)}
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--ink-soft);"><span>${u ? `<b style="color:var(--surface-text);">${Math.max(0,o.limit-o.used)}</b> left` : ''}</span><span>${o.reset}</span></div>
+      ${o.extra||''}
+    </div>`;
+  };
+  const accRows = u && u.accs.length>1 ? `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;">${u.accs.map(a=>{ const n = u.per[a.n]||0; const [c] = tone(Math.round(n*100/200)); return `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;"><span style="width:70px;color:var(--ink-soft);">Account ${a.n}</span><div style="flex:1;">${bar(n,200,c)}</div><span style="width:54px;text-align:right;font-family:var(--mono);">${n}/200</span></div>`; }).join('')}</div>` : '';
+  const ejsDone = !!edAccounts_(cfg).length, brevoDone = !!cfg.brevoToken;
+  const err = rep.err ? `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">⚠ ${escapeHtml(rep.err)}</div>` : '';
+  const noTok = !tok ? `<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-top:10px;">Paste the <b>Mail secret token</b> in Admin → Email Configuration and Save to switch usage tracking on.</div>` : '';
+  return `<div class="panel-card" style="padding-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <h4 style="margin:0;">Mail Usage <span style="margin-left:10px;font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${rep.at?'Updated '+escapeHtml(rep.at):''}</span></h4>
+      <button class="btn btn-dark btn-sm" data-mailrefresh ${rep.loading?'disabled':''}>${rep.loading?'Loading…':'↻ Refresh'}</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;">
+      ${card({accent:'#e8833a', icon:'✉', title:'EmailJS', sub: ejsDone ? 'Main sender · mis.support@ganeshconsumer.com' : 'Not set up', used:u?u.ejs:0, limit:u?u.ejsLimit:200, unit:'mails this cycle', reset: u ? `Cycle ${fmtD(u.start)} → resets ${fmtD(u.next)}` : '', extra:accRows})}
+      ${card({accent:'#2f7de1', icon:'📨', title:'Brevo', sub: brevoDone ? 'Backup sender · automatic Monday mails' : 'Not set up (needs the Mail secret token)', used:u?u.brevo:0, limit:u?u.brevoLimit:300, unit:'mails today', reset: u ? `Today ${fmtD(istDate_(new Date()))} · resets at midnight` : ''})}
+    </div>${err}${noTok}
+    <p style="color:var(--ink-soft);font-size:11.5px;margin:10px 0 0;">Counts the mails sent from this system (tests included). Mails sent by other tools on the same accounts are not counted. EmailJS free plan: 200 mails per month per account · Brevo free plan: 300 mails per day.</p>
+  </div>`;
+}
+function MailReportScreen(){
+  const rep = state.mailRep || {};
+  if(!state.mailF) state.mailF = {mode:'ALL', days:30};
+  const F = state.mailF;
+  const lim = istDate_(new Date(Date.now() - (F.days-1)*86400000));
+  const all = (rep.rows||[]).filter(r=>istDate_(r.ts) >= lim);
+  const rows = all.filter(r=>F.mode==='ALL' || r.mode===F.mode);
+  const cnt = m => all.filter(r=>r.mode===m).length;
+  const chip = (cls, k, v, label) => `<span class="chip ${F[k]===v?'on':''}" data-${cls}="${v}">${label}</span>`;
+  const modePill = m => { const c = m==='Automatic' ? ['#2f7de1','Automatic'] : m==='Test' ? ['#8a94a0','Test'] : ['#e8833a','Manual (click)']; return `<span style="font-size:11px;font-weight:700;color:${c[0]};border:1px solid ${c[0]}66;background:${c[0]}18;border-radius:99px;padding:2px 9px;white-space:nowrap;">${c[1]}</span>`; };
+  const kpi = (n,t,c)=>`<div style="flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:${c};">${n}</div><div style="font-size:11.5px;color:var(--ink-soft);">${t}</div></div>`;
+  return `${mailUsageCards_()}
+  <div class="panel-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <h4 style="margin:0;">E-mail Report</h4>
+      <button class="btn btn-primary btn-sm" data-mailxlsx ${rows.length?'':'disabled'}>⬇ Download Excel</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      ${kpi(all.length,'Mails in this period','var(--surface-text)')}${kpi(cnt('Automatic'),'Automatic','#2f7de1')}${kpi(cnt('Manual'),'Manual (click)','#e8833a')}${kpi(cnt('Test'),'Tests','#8a94a0')}${kpi(all.filter(r=>r.status==='Failed').length,'Failed','#c0392b')}
+    </div>
+    <div class="chip-row" style="margin-bottom:8px;">${chip('mailmode','mode','ALL','All')}${chip('mailmode','mode','Automatic','Automatic')}${chip('mailmode','mode','Manual','Manual (click)')}${chip('mailmode','mode','Test','Tests')}
+      <span style="width:14px;"></span>${chip('maildays','days',7,'Last 7 days')}${chip('maildays','days',30,'Last 30 days')}${chip('maildays','days',62,'Last 62 days')}</div>
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>Date &amp; time (IST)</th><th>Type</th><th>Mail</th><th>CNF / CFA</th><th>To</th><th>Sent via</th><th>Status</th></tr></thead><tbody>
+    ${rows.slice(0,300).map(r=>`<tr>
+      <td style="font-size:12px;white-space:nowrap;">${escapeHtml(fmtIST_(r.ts))}</td><td>${modePill(r.mode)}</td>
+      <td style="font-size:12px;max-width:230px;">${escapeHtml(r.source||'—')}</td>
+      <td style="font-size:12px;">${r.cnf_name?`<b>${escapeHtml(r.cnf_name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(r.cnf_code||'')}</span>`:'—'}</td>
+      <td style="font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(r.to||'')}">${escapeHtml(r.to||'—')}</td>
+      <td style="font-size:12px;">${escapeHtml(r.sender||'—')}</td>
+      <td style="font-size:12px;">${r.status==='Sent'?'<span style="color:#1e8449;font-weight:700;">✓ Sent</span>':r.status==='Failed'?`<span style="color:#c0392b;font-weight:700;" title="${escapeHtml(r.error||'')}">✗ Failed</span>`:`<span style="color:#b9770e;font-weight:700;">⏳ ${escapeHtml(r.status||'')}</span>`}</td></tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:18px;">${rep.loading?'Loading…':!mailTok_()?'Paste the Mail secret token in Admin → Email Configuration to see the report.':'No mails in this period.'}</td></tr>`}
+    </tbody></table></div>
+    ${rows.length>300?`<p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">Showing the latest 300 of ${rows.length}. The Excel has all of them.</p>`:''}
+  </div>`;
+}
+function bindMailRep_(){
+  document.querySelectorAll('[data-mailrefresh]').forEach(b=>b.onclick = ()=>{ state.mailRep = null; try{ if(state.role==='admin' && state.adminScreen==='emailconfig') cfgDraft_(); }catch(e){} render(); });
+  document.querySelectorAll('[data-mailmode]').forEach(el=>el.onclick = ()=>{ state.mailF.mode = el.dataset.mailmode; render(); });
+  document.querySelectorAll('[data-maildays]').forEach(el=>el.onclick = ()=>{ state.mailF.days = parseInt(el.dataset.maildays,10); render(); });
+  document.querySelectorAll('[data-mailxlsx]').forEach(b=>b.onclick = async ()=>{
+    const F = state.mailF || {mode:'ALL', days:30}, rep = state.mailRep || {};
+    const lim = istDate_(new Date(Date.now() - (F.days-1)*86400000));
+    const rows = (rep.rows||[]).filter(r=>istDate_(r.ts) >= lim && (F.mode==='ALL' || r.mode===F.mode));
+    if(!rows.length) return;
+    try{
+      const wb = await buildXlsxWorkbook({title:'E-mail Report', subtitle:`${F.mode==='ALL'?'All mails':F.mode} · last ${F.days} days · generated ${fmtIST_(new Date().toISOString())}`,
+        headers:['Date & time (IST)','Type','Mail','CNF code','CNF name','To','Sent via','Status','Error','By'],
+        rows: rows.map(r=>[fmtIST_(r.ts), r.mode==='Manual'?'Manual (click)':r.mode, r.source||'', r.cnf_code||'', r.cnf_name||'', r.to||'', r.sender||'', r.status||'', r.error||'', r.by||'']),
+        statusColIndex: 7});
+      await saveOrDownloadRealXlsx(`email-report-${fmtD(todayISO())}`, wb);
+    }catch(e){ showToast('Could not create the Excel — '+((e&&e.message)||'')); }
+  });
 }
 async function edFetchTrack_(){
   const ed = edState_(), cfg = edCfg_();
@@ -7397,7 +7583,7 @@ async function monRun_(testTo){
         subject: (testTo?'[TEST] ':'') + monTpl_().subject, html_body: monBodyHtml_(x.c),
         from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
       for(let k=1;k<=3;k++){ p['attach'+k] = ''; p['attach'+k+'_name'] = ''; }
-      entry.acc = await edSendMail_(cfg, p); entry.status = 'Sent';
+      entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Monday Pending Stock Reminder', cnf_code:String(x.c.code), cnf_name:x.c.name}); entry.status = 'Sent';
     }catch(e){ entry.status = 'Failed'; entry.msg = (e&&e.message)||String(e); }
     entry.at = istStamp_(); log.push(entry);
     await new Promise(r=>setTimeout(r, 700));
@@ -10879,6 +11065,7 @@ function bindGlobal(){
     render();
   });
   document.querySelectorAll('[data-tpltest]').forEach(btn=>btn.onclick = ()=>tplTest_(btn.dataset.tpltest, btn));
+  document.querySelectorAll('[data-sendertest]').forEach(btn=>btn.onclick = ()=>senderTest_(btn.dataset.sendertest, btn));
   document.querySelectorAll('[data-tplreset]').forEach(btn=>btn.onclick = ()=>{
     const a = document.getElementById('cfgMonSubject'), b = document.getElementById('cfgMonBody');
     if(a) a.value = MON_DEF_SUBJECT; if(b) b.value = MON_DEF_BODY; showToast('Wording reset — click Save to keep it');
@@ -11468,6 +11655,7 @@ function bindGlobal(){
     if(state.misScreen==='emaildash'){ try{ await Promise.all([loadEmailConfig(), loadEmployeeMappings()]); }catch(e){} render(); if(state.misScreen==='emaildash'){ edFetchTrack_(); } }
   });
   if(state.misScreen==='emaildash') bindEmailDash_();
+  bindMailRep_();
   const btnNavToggle = document.getElementById('btnNavToggle');
   if(btnNavToggle) btnNavToggle.onclick = ()=>{ state.sideOpen = !state.sideOpen; render(); };
   const navOverlay = document.getElementById('navOverlay');
