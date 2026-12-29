@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.174';
+const APP_VERSION = '2026-12-29.178';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4351,86 +4351,79 @@ function EmployeeMappingScreen(){
 // inline in the email body and/or goes out as a CSV attachment.
 function EmailConfigScreen(){
   const cfg = state.emailConfig || {};
-  const checkbox = (key, label) => `<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-right:16px;"><input type="checkbox" data-cfgcheck="${key}" ${cfg[key]==='true'?'checked':''}> ${label}</label>`;
-  const placeholderHint = (list) => `<div style="font-family:var(--mono);font-size:10.5px;color:var(--wheat-dim);margin-top:4px;">Placeholders: ${list.map(p=>`{${p}}`).join(', ')}</div>`;
+  const E = v => escapeHtml(String(v==null?'':v));
+  const tog = (key, label, dflt) => `<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;"><input type="checkbox" data-cfgcheck="${key}" ${(cfg[key]===undefined||cfg[key]==='' ? dflt : cfg[key]==='true')?'checked':''}> ${label}</label>`;
+  const chk = (key, label) => `<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-right:16px;"><input type="checkbox" data-cfgcheck="${key}" ${cfg[key]==='true'?'checked':''}> ${label}</label>`;
+  const mon = monTpl_();
+  const tpl = (o) => `<div data-tplcard style="border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;${(cfg[o.enabledKey]===undefined||cfg[o.enabledKey]==='' ? !!o.dflt : cfg[o.enabledKey]==='true') ? '' : 'opacity:.6;'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:2px;">
+        <div style="font-weight:800;font-size:14px;">${o.title}</div>${tog(o.enabledKey, 'Send automatically', !!o.dflt)}
+      </div>
+      <div style="color:var(--ink-soft);font-size:12px;margin-bottom:10px;">${o.when}</div>
+      <div class="formgrid" style="grid-template-columns:1fr;gap:10px;"><div class="fg"><label>Subject</label><input type="text" id="${o.subId}" value="${E(o.sub)}"></div>
+      <div class="fg"><label>Message</label><textarea id="${o.bodyId}" rows="${o.rows||5}" style="width:100%;">${E(o.body)}</textarea>
+        <div style="font-family:var(--mono);font-size:10.5px;color:var(--wheat-dim);margin-top:4px;">Fill-in words: ${o.ph.map(p=>`{${p}}`).join(', ')}${o.fmt?' · <b>**bold**</b> · [link text](https://…)':''}</div></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn btn-ghost btn-sm" data-previewemail="${o.key}">👁 Preview</button>
+        <button class="btn btn-dark btn-sm" data-tpltest="${o.key}">✉ Send Test</button>
+        ${o.resetKey ? `<button class="btn btn-ghost btn-sm" data-tplreset="${o.resetKey}">↺ Reset wording</button>` : ''}
+      </div></div>`;
+  const rule = (title, k, extra) => `<div style="padding:8px 0;border-top:1px solid var(--line);"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">${title}</div>
+      <div style="display:flex;flex-wrap:wrap;"><span style="font-size:11px;width:34px;color:var(--ink-soft);">To:</span>${chk(k+'ToCnf','CNF')}${chk(k+'ToEmployees','Mapped employees')}</div>
+      <div style="display:flex;flex-wrap:wrap;"><span style="font-size:11px;width:34px;color:var(--ink-soft);">Cc:</span>${chk(k+'CcEmployees','Mapped employees')}${chk(k+'CcDefault','Default CC list')}</div>${extra||''}</div>`;
   return `
   <div class="panel-card">
-    <h4>Sender</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;"><b>Simple setup (works right away, no extra Google permissions):</b> leave "Sender Email" blank, set "Sender Display Name" to what recipients should see (e.g. Ganesh Consumer CRM), and put your company address in "Reply-To" (e.g. crm@ganeshconsumer.com). Mail is sent by the Google account running this script, and when someone hits Reply it goes to the Reply-To address. The technical From address stays that Google account's own.<br><br><b>To change the From address itself:</b> fill "Sender Email". That address must first be a verified "Send mail as" alias on the Google account running this script, and it needs a broader Gmail permission (for a Google Workspace account, its admin has to allow outside "Send mail as" addresses). Only worth it if the From address genuinely has to be the company one.</p>
-    <div class="fg" style="margin-bottom:10px;"><label>Sender Display Name</label><input type="text" id="cfgSenderName" value="${cfg.senderName||''}" placeholder="Ganesh Consumer — Stock Team"></div>
-    <div class="fg" style="margin-bottom:10px;"><label>Sender Email (must be a verified "Send As" alias on the Google account running this script — see above)</label><input type="email" id="cfgSenderEmail" value="${cfg.senderEmail||''}" placeholder="crm@ganeshconsumer.com"></div>
-    <div class="fg" style="margin-bottom:10px;"><label>Reply-To (optional)</label><input type="email" id="cfgReplyTo" value="${cfg.replyTo||''}" placeholder="crm@ganeshconsumer.com"></div>
-    <div class="fg" style="margin-bottom:14px;"><label>Default CC List (comma-separated — always CC'd when enabled below, on top of any mapped employees)</label><input type="text" id="cfgDefaultCc" value="${cfg.defaultCc||''}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <input type="email" id="cfgTestEmailTo" placeholder="you@example.com — where to send the test" style="flex:1;min-width:200px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
-      <button class="btn btn-dark btn-sm" id="btnSendTestEmail">✉ Send Test Email</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+      <h4 style="margin:0;">Email Configuration</h4><button class="btn btn-primary btn-sm" data-saveemailcfg>Save Email Configuration</button>
     </div>
-    <div id="testEmailResult" style="margin-top:8px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
-  </div>
-
-  <div class="panel-card">
-    <h4>Dashboard E-mail Sender</h4>
-    <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
-      <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">Brevo (backup sender — 300 mails/day free)</div>
-      <p style="color:var(--ink-soft);font-size:12px;margin:0 0 8px;line-height:1.55;">Mails are sent through the <code>send-mail</code> Supabase Edge Function (setup steps are at the top of <code>supabase-functions/send-mail/index.ts</code>). Paste the same secret you saved as <code>MAIL_TOKEN</code> there. EmailJS is used first; Brevo takes over only when the EmailJS limit is used up.</p>
-      <div class="fg" style="margin-bottom:10px;"><label>Report tracking token — same MAIL_TOKEN value (shows who opened / downloaded)</label><input type="text" id="cfgTrackToken" value="${escapeHtml(cfg.trackToken||'')}" placeholder="Same value as the MAIL_TOKEN secret"></div>
-      <div class="fg"><label>Mail secret token (MAIL_TOKEN) — only if using Brevo</label><input type="text" id="cfgBrevoToken" value="${escapeHtml(cfg.brevoToken||'')}" placeholder="Same value as the MAIL_TOKEN secret"></div>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 12px;line-height:1.6;">Set the sender, the people who are always copied, and the wording of each e-mail. Use <b>Send Test</b> on any e-mail to see it in your own inbox before it goes to a CNF.</p>
+    <div class="formgrid" style="grid-template-columns:repeat(2,1fr);gap:10px;">
+      <div class="fg"><label>Sender Name</label><input type="text" id="cfgSenderName" value="${E(cfg.senderName)}" placeholder="Ganesh Consumer — Stock Team"></div>
+      <div class="fg"><label>Reply-To</label><input type="email" id="cfgReplyTo" value="${E(cfg.replyTo)}" placeholder="mis.support@ganeshconsumer.com"></div>
     </div>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 8px;"><b>EmailJS accounts</b> (optional backup):</p>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">Used only by <b>MIS → Email Dashboard</b> (CNF-wise one-click mails sent as <b>mis.support@ganeshconsumer.com</b>). In EmailJS: connect the mis.support mailbox as a Service, and create one template with To = <code>{{to_email}}</code>, Cc = <code>{{cc_email}}</code>, Subject = <code>{{subject}}</code>, Body = <code>{{{html_body}}}</code>, plus three <i>Variable Attachments</i> named <code>attach1</code>, <code>attach2</code>, <code>attach3</code> (file names <code>{{attach1_name}}</code> etc.). Attachments need an EmailJS paid plan.</p>
-    ${[1,2,3,4].map(i=>{ const k = i===1?'':String(i); return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;"><div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">EmailJS Account ${i}${i===1?' (used first)':' (used when the previous one reaches its limit)'}</div>
-      <div class="formgrid" style="grid-template-columns:repeat(3,1fr);gap:8px;">
-        <div class="fg"><label>Public Key</label><input type="text" id="cfgEjsPublic${k}" value="${escapeHtml(cfg['ejsPublicKey'+k]||'')}" placeholder="${i===1?'Built-in default is used when empty':'Public Key'}"></div>
-        <div class="fg"><label>Service ID</label><input type="text" id="cfgEjsService${k}" value="${escapeHtml(cfg['ejsService'+k]||'')}" placeholder="service_xxxxxxx"></div>
-        <div class="fg"><label>Template ID</label><input type="text" id="cfgEjsTemplate${k}" value="${escapeHtml(cfg['ejsTemplate'+k]||'')}" placeholder="template_xxxxxxx"></div>
-      </div></div>`; }).join('')}
+    <div class="formgrid" style="grid-template-columns:1fr;gap:10px;margin-top:10px;"><div class="fg"><label>Default CC List <span style="font-weight:400;color:var(--ink-soft);">— copied on every automatic mail, comma-separated</span></label><input type="text" id="cfgDefaultCc" value="${E(cfg.defaultCc)}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
+    <div class="fg"><label>Mail secret token <span style="font-weight:400;color:var(--ink-soft);">— same value as MAIL_TOKEN (turns on download tracking and the backup sender)</span></label><input type="text" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" placeholder="Paste the MAIL_TOKEN value"></div></div>
+    <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">Every automatic mail also copies <b>${ED_ALWAYS_CC}</b> and carries the standard header note and footer.</p>
   </div>
 
   <div class="panel-card">
-    <h4>Rule: Overdue Stock Reminder ${checkbox('overdueEnabled','Enabled')}</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;">Sent when a CNF hasn't submitted stock within its own required cadence (set per-CNF in CNF Master).</p>
-    <div style="margin-bottom:10px;"><b style="font-size:11px;">To:</b><br>${checkbox('overdueToCnf','CNF Email')}${checkbox('overdueToEmployees','Mapped Employee(s)')}</div>
-    <div style="margin-bottom:14px;"><b style="font-size:11px;">Cc:</b><br>${checkbox('overdueCcEmployees','Mapped Employee(s)')}${checkbox('overdueCcDefault','Default CC List')}</div>
-    <div class="fg" style="margin-bottom:10px;"><label>Subject</label><input type="text" id="cfgOverdueSubject" value="${(cfg.overdueSubject||'').replace(/"/g,'&quot;')}"></div>
-    <div class="fg"><label>Body</label><textarea id="cfgOverdueBody" rows="5">${cfg.overdueBody||''}</textarea>${placeholderHint(['CNF_CODE','CNF_NAME','DAYS_OVERDUE','SUBMIT_FREQ'])}</div>
-    <button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-previewemail="overdue">👁 Preview Email</button>
+    <h4>E-mail Templates</h4>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+      <input type="email" id="tplTestTo" value="${E(state.tplTestTo||'')}" placeholder="your@email — test mails are sent here" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
+    </div>
+    <div id="tplTestResult" style="margin:-6px 0 12px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
+    ${tpl({key:'mon', title:'Monday Pending Stock Reminder', when:'Sent every Monday 10:00 AM IST — goes to CNFs that have not submitted stock in the last 7 days (CNFs without an e-mail are skipped).', enabledKey:'monEnabled', dflt:true, subId:'cfgMonSubject', bodyId:'cfgMonBody', sub:mon.subject, body:mon.body, rows:11, ph:['CNF_NAME','CNF_CODE'], fmt:true, resetKey:'mon'})}
+    ${tpl({key:'ageing', title:'Ageing / Near-Expiry Summary', when:'Right after a stock submission that has ageing, critical or expired items.', enabledKey:'ageingEnabled', subId:'cfgAgeingSubject', bodyId:'cfgAgeingBody', sub:cfg.ageingSubject, body:cfg.ageingBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
+    ${tpl({key:'safety', title:'Safety Stock Breach', when:'Right after a stock submission that falls below the safety stock norm (internal — goes to mapped employees).', enabledKey:'safetyEnabled', subId:'cfgSafetySubject', bodyId:'cfgSafetyBody', sub:cfg.safetySubject, body:cfg.safetyBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
+    ${tpl({key:'report', title:'Full Submission Report', when:'Right after a Final submission, with the complete Excel report attached.', enabledKey:'reportEnabled', subId:'cfgReportSubject', bodyId:'cfgReportBody', sub:cfg.reportSubject, body:cfg.reportBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT','AGEING_COUNT']})}
   </div>
 
   <div class="panel-card">
-    <h4>Rule: Ageing / Near-Expiry Summary ${checkbox('ageingEnabled','Enabled')}</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;">Sent once, right after a CNF's stock submission, if anything in it is Ageing/Critical/Expired — based on that product's own Ageing (days) setting in Product Master.</p>
-    <div style="margin-bottom:10px;"><b style="font-size:11px;">To:</b><br>${checkbox('ageingToCnf','CNF Email')}${checkbox('ageingToEmployees','Mapped Employee(s)')}</div>
-    <div style="margin-bottom:14px;"><b style="font-size:11px;">Cc:</b><br>${checkbox('ageingCcEmployees','Mapped Employee(s)')}${checkbox('ageingCcDefault','Default CC List')}</div>
-    <div class="fg" style="margin-bottom:10px;"><label>Subject</label><input type="text" id="cfgAgeingSubject" value="${(cfg.ageingSubject||'').replace(/"/g,'&quot;')}"></div>
-    <div class="fg" style="margin-bottom:10px;"><label>Body</label><textarea id="cfgAgeingBody" rows="4">${cfg.ageingBody||''}</textarea>${placeholderHint(['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT'])}</div>
-    <div>${checkbox('ageingEmbedTable','Show the flagged items as a table inside the email body')}</div>
-    <div style="margin-top:6px;">${checkbox('ageingAttachReport','Attach the flagged items as a CSV file')}</div>
-    <button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-previewemail="ageing">👁 Preview Email</button>
+    <details>
+      <summary style="cursor:pointer;font-weight:800;font-size:14px;">Advanced settings <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">— who receives each automatic mail, extra sender accounts</span></summary>
+      <div style="margin-top:12px;">
+        ${rule('Ageing / Near-Expiry Summary','ageing', `<div style="display:flex;flex-wrap:wrap;margin-top:2px;">${chk('ageingEmbedTable','Show flagged items as a table')}${chk('ageingAttachReport','Attach as CSV')}</div>`)}
+        ${rule('Safety Stock Breach','safety', `<div style="display:flex;flex-wrap:wrap;margin-top:2px;">${chk('safetyEmbedTable','Show breached items as a table')}${chk('safetyAttachReport','Attach as CSV')}</div>`)}
+        ${rule('Full Submission Report','report')}
+        <div style="padding:8px 0;border-top:1px solid var(--line);">
+          <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">Sender e-mail (verified "Send As" alias, optional)</div>
+          <input type="email" id="cfgSenderEmail" value="${E(cfg.senderEmail)}" placeholder="leave blank to use the default" style="width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
+        </div>
+        <div style="padding:8px 0;border-top:1px solid var(--line);">
+          <div style="font-weight:700;font-size:12.5px;margin-bottom:2px;">EmailJS accounts (used by Email Dashboard and Monday Reminder)</div>
+          <p style="color:var(--ink-soft);font-size:12px;margin:0 0 8px;">Account 1 is built in and used first. Add more only if you want a backup when its monthly limit is reached.</p>
+          ${[1,2,3,4].map(n=>{ const k = n===1?'':String(n); return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;"><div style="font-weight:700;font-size:12px;margin-bottom:6px;">Account ${n}${n===1?' (used first)':''}</div>
+            <div class="formgrid" style="grid-template-columns:repeat(3,1fr);gap:8px;">
+              <div class="fg"><label>Public Key</label><input type="text" id="cfgEjsPublic${k}" value="${E(cfg['ejsPublicKey'+k])}" placeholder="${n===1?'Built-in default':'Public Key'}"></div>
+              <div class="fg"><label>Service ID</label><input type="text" id="cfgEjsService${k}" value="${E(cfg['ejsService'+k])}" placeholder="service_xxxxxxx"></div>
+              <div class="fg"><label>Template ID</label><input type="text" id="cfgEjsTemplate${k}" value="${E(cfg['ejsTemplate'+k])}" placeholder="template_xxxxxxx"></div>
+            </div></div>`; }).join('')}
+        </div>
+      </div>
+    </details>
   </div>
 
-  <div class="panel-card">
-    <h4>Rule: Safety Stock Breach ${checkbox('safetyEnabled','Enabled')}</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;">Sent once, right after a CNF's stock submission, if anything in it falls below its Safety Stock norm (Admin → Safety Stock). This is an internal signal, not something for the CNF to action — by default it goes to the CNF's mapped employee(s), not the CNF itself.</p>
-    <div style="margin-bottom:10px;"><b style="font-size:11px;">To:</b><br>${checkbox('safetyToCnf','CNF Email')}${checkbox('safetyToEmployees','Mapped Employee(s)')}</div>
-    <div style="margin-bottom:14px;"><b style="font-size:11px;">Cc:</b><br>${checkbox('safetyCcEmployees','Mapped Employee(s)')}${checkbox('safetyCcDefault','Default CC List')}</div>
-    <div class="fg" style="margin-bottom:10px;"><label>Subject</label><input type="text" id="cfgSafetySubject" value="${(cfg.safetySubject||'').replace(/"/g,'&quot;')}"></div>
-    <div class="fg" style="margin-bottom:10px;"><label>Body</label><textarea id="cfgSafetyBody" rows="4">${cfg.safetyBody||''}</textarea>${placeholderHint(['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT'])}</div>
-    <div>${checkbox('safetyEmbedTable','Show the breached items as a table inside the email body')}</div>
-    <div style="margin-top:6px;">${checkbox('safetyAttachReport','Attach the breached items as a CSV file')}</div>
-    <button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-previewemail="safety">👁 Preview Email</button>
-  </div>
-
-  <div class="panel-card">
-    <h4>Rule: Full Submission Report ${checkbox('reportEnabled','Enabled')}</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;">Sent once, right after a Final submission, with the CNF's complete detailed report attached as a real .xlsx — every line, not just flagged ones — exactly matching what the CNF's own device would download. If anything in the submission is Ageing/Critical/Near-Expiry/Expired, a colour-highlighted table of just those lines is added to the email body below your message (nothing to configure — it's automatic whenever there's something to flag).</p>
-    <div style="margin-bottom:10px;"><b style="font-size:11px;">To:</b><br>${checkbox('reportToCnf','CNF Email')}${checkbox('reportToEmployees','Mapped Employee(s)')}</div>
-    <div style="margin-bottom:14px;"><b style="font-size:11px;">Cc:</b><br>${checkbox('reportCcEmployees','Mapped Employee(s)')}${checkbox('reportCcDefault','Default CC List')}</div>
-    <div class="fg" style="margin-bottom:10px;"><label>Subject</label><input type="text" id="cfgReportSubject" value="${(cfg.reportSubject||'').replace(/"/g,'&quot;')}"></div>
-    <div class="fg"><label>Body</label><textarea id="cfgReportBody" rows="4">${cfg.reportBody||''}</textarea>${placeholderHint(['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT','AGEING_COUNT'])}</div>
-    <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">No "attach" toggle here — the whole point of this rule is the attachment, so it's always included.</p>
-  </div>
-
-  <button class="btn btn-primary" id="btnSaveEmailConfig">Save Email Configuration</button>
+  <button class="btn btn-primary" data-saveemailcfg>Save Email Configuration</button>
   `;
 }
 
@@ -4483,6 +4476,14 @@ function buildEmailPreview_(type){
     bodyHtml += '<p style="margin-top:14px;">Open CFA Stock Audit for the full ageing breakdown and to plan next steps.</p>'+EMAIL_PREVIEW_FOOTER;
     return {subject, bodyHtml, note:`Sample flagged items shown (${embedOn?'table is ON':'table is OFF — turn on "Show as table" above to preview it'}) — the real email lists whatever was actually flagged in that submission.`};
   }
+  if(type==='mon'){
+    const nm = String(sampleCnf.name||'').replace(/^cnf\s+/i,'');
+    return {subject: val('cfgMonSubject') || MON_DEF_SUBJECT, bodyHtml: tplHtml_(val('cfgMonBody') || MON_DEF_BODY, {CNF_NAME:nm, CNF_CODE:String(sampleCnf.code)}), note:'Sample CNF shown.'};
+  }
+  if(type==='report'){
+    const vars = {CNF_CODE: sampleCnf.code, CNF_NAME: sampleCnf.name, DATE: today, ITEM_COUNT: 24, AGEING_COUNT: 3};
+    return {subject: applyEmailTemplate_(val('cfgReportSubject'), vars), bodyHtml: '<p>'+applyEmailTemplate_(val('cfgReportBody'), vars).split('\n').join('</p><p>')+'</p><p style="color:#666;">(The Excel report is attached to the real e-mail.)</p>'+EMAIL_PREVIEW_FOOTER, note:'Sample values shown.'};
+  }
   // safety
   const vars = {CNF_CODE: sampleCnf.code, CNF_NAME: sampleCnf.name, DATE: today, ITEM_COUNT: 2};
   const subject = applyEmailTemplate_(val('cfgSafetySubject'), vars);
@@ -4498,6 +4499,39 @@ function buildEmailPreview_(type){
   }
   bodyHtml += '<p style="margin-top:14px;">Open CFA Stock Audit for the full safety-stock breakdown.</p>'+EMAIL_PREVIEW_FOOTER;
   return {subject, bodyHtml, note:`Sample breached items shown (${embedOn?'table is ON':'table is OFF — turn on "Show as table" above to preview it'}) — the real email lists whatever actually breached in that submission.`};
+}
+// copy what is typed in the form into the in-memory config (so Preview / Test / re-render never lose unsaved edits)
+function cfgDraft_(){
+  const val = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  const set = (k, id, trim) => { const v = val(id); if(v!==null) state.emailConfig[k] = trim ? v.trim() : v; };
+  if(!state.emailConfig) state.emailConfig = {};
+  [['senderName','cfgSenderName'],['senderEmail','cfgSenderEmail'],['replyTo','cfgReplyTo'],['defaultCc','cfgDefaultCc'],
+   ['overdueSubject','cfgOverdueSubject'],['overdueBody','cfgOverdueBody'],['ageingSubject','cfgAgeingSubject'],['ageingBody','cfgAgeingBody'],
+   ['safetySubject','cfgSafetySubject'],['safetyBody','cfgSafetyBody'],['reportSubject','cfgReportSubject'],['reportBody','cfgReportBody'],
+   ['monSubject','cfgMonSubject'],['monBody','cfgMonBody']].forEach(([k,id])=>set(k,id,false));
+  const tok = val('cfgMailToken'); if(tok!==null){ state.emailConfig.brevoToken = tok.trim(); state.emailConfig.trackToken = tok.trim(); }
+  ['', '2','3','4'].forEach(n=>{ set('ejsPublicKey'+n,'cfgEjsPublic'+n,true); set('ejsService'+n,'cfgEjsService'+n,true); set('ejsTemplate'+n,'cfgEjsTemplate'+n,true); });
+}
+// Send one template, with sample values, to the test address — through the dashboard mail sender
+async function tplTest_(type, btn){
+  const out = document.getElementById('tplTestResult');
+  const say = (t, ok) => { if(out){ out.textContent = t; out.style.color = ok ? '#1e8449' : '#c0392b'; } showToast(t); };
+  const to = parseEmails_((document.getElementById('tplTestTo')||{}).value || '');
+  if(!to.length){ say('⚠ Enter a valid test e-mail address above', false); return; }
+  cfgDraft_();
+  const cfg = edCfg_();
+  if(!edKeysOk_(cfg)){ say('⚠ Mail sender is not set up yet', false); return; }
+  const old = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
+  try{
+    const pv = buildEmailPreview_(type);
+    const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">${ED_HEADER_NOTE}${pv.bodyHtml}${ED_FOOTER}</div>`;
+    const p = {to_email: to.join(','), cc_email:'', subject:'[TEST] '+(pv.subject||'(no subject)'), html_body: html,
+      from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+    for(let k=1;k<=3;k++){ p['attach'+k]=''; p['attach'+k+'_name']=''; }
+    await edSendMail_(cfg, p);
+    say('✓ Test mail sent to '+to.join(', ')+' — check the inbox (and Spam)', true);
+  }catch(e){ say('⚠ '+((e&&e.message)||'Send failed'), false); }
+  btn.disabled = false; btn.textContent = old;
 }
 function EmailPreviewModal_(){
   if(!state.emailPreview) return '';
@@ -7025,6 +7059,7 @@ function EmailDashboardScreen(){
     </div>
   </div>
   ${edTrackCard_()}
+  ${monCard_()}
   ${(ed.log||[]).length ? `<div class="panel-card"><h4>Last Send Report <span style="font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${escapeHtml(ed.lastAt||'')}</span></h4>
     <div class="tablewrap"><table class="dtable"><thead><tr><th>CNF</th><th>Reports</th><th>Attachments</th><th>Status</th></tr></thead><tbody>
     ${ed.log.map(l=>`<tr><td>${escapeHtml(l.name||'')} <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(String(l.code))}</span></td><td style="font-size:12px;">${escapeHtml(l.reports||'')}</td><td style="font-size:12px;">${l.atts||0}</td>
@@ -7268,8 +7303,121 @@ function edTrackCard_(){
     <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">"Opened" is approximate (some mail apps block or pre-load images). "Downloaded" counts clicks on the Excel button, ignoring known security scanners.</p>`}
   </div>`;
 }
+
+/* ---------------- Monday pending-stock reminder ---------------- */
+// Who gets it: every Active CNF that has an e-mail in CNF Master and has NOT submitted stock in the last 7 days (today included).
+// A CNF with a blank e-mail is treated as inactive and is never tried. Cc = mapped employees + Default CC List + mis.support.
+// (The same rule runs on the server every Monday 10:00 IST — see supabase_monday_reminder.sql.)
+const MON_WINDOW_DAYS = 7;
+const MON_SUBJECT = 'Final Reminder: Pending Stock Submission – ₹10,000 Penalty';
+const MON_APP_URL = 'https://ganeshstockiq.github.io/ganesh-stock-iq/';
+function istDate_(d){ return new Date(d).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}); }   // YYYY-MM-DD in IST
+function monPending_(){
+  const today = istDate_(new Date());
+  const lim = istDate_(new Date(Date.now() - (MON_WINDOW_DAYS-1)*86400000));
+  return edCnfs_().map(c=>{
+    const r = edRecipients_(c), sub = latestSubmissionFor(c.code);
+    const last = sub && sub.timestamp ? istDate_(sub.timestamp) : (sub && sub.date ? String(sub.date).slice(0,10) : '');
+    return {c, r, last, pending: !last || last < lim, hasMail: r.to.length>0};
+  });
+}
+const MON_DEF_SUBJECT = MON_SUBJECT;
+const MON_DEF_BODY = `Dear CNF {CNF_NAME} ({CNF_CODE}),
+
+Your stock submission is still pending.
+
+**Tomorrow (Tuesday) is the final deadline.** Submit stock through the **[CNF Stock Audit Web App](${MON_APP_URL})** and ensure all MFD entries are accurate.
+
+Failure to submit by Tuesday will attract an **automatic penalty of ₹10,000**, processed on Wednesday. No further reminders will be issued.
+
+Please ensure compliance.`;
+function monTpl_(){ const c = state.emailConfig || {}; return {subject: String(c.monSubject||'').trim() || MON_DEF_SUBJECT, body: String(c.monBody||'').trim() || MON_DEF_BODY}; }
+// plain text -> mail HTML: blank line = new paragraph, **bold**, [text](link), {FILL_INS}
+function tplHtml_(text, vars){
+  let t = escapeHtml(String(text||'').replace(/\r/g,''));
+  Object.keys(vars||{}).forEach(k=>{ t = t.split('{'+k+'}').join(escapeHtml(String(vars[k]))); });
+  t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" style="color:#1f2933;">$1</a>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+  return t.trim().split(/\n\s*\n/).map(x=>`<p style="margin:0 0 12px 0;">${x.trim().replace(/\n/g,'<br>')}</p>`).join('');
+}
+function monBodyHtml_(cnf, override){
+  const nm = String(cnf.name||'').trim().replace(/^cnf\s+/i,'');
+  return `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">`
+    + ED_HEADER_NOTE + tplHtml_(override!=null ? override : monTpl_().body, {CNF_NAME:nm, CNF_CODE:String(cnf.code)}) + ED_FOOTER + `</div>`;
+}
+function monCard_(){
+  const ed = edState_(); if(!ed.mon) ed.mon = {confirm:false, running:false, prog:'', log:null, testTo:''};
+  const m = ed.mon, keysOk = edKeysOk_(edCfg_());
+  const rows = monPending_();
+  const pend = rows.filter(x=>x.pending && x.hasMail), noMail = rows.filter(x=>x.pending && !x.hasMail), okc = rows.filter(x=>!x.pending);
+  const lgOf = code => (m.log||[]).find(x=>String(x.code)===String(code));
+  return `<div class="panel-card">
+    <h4>Monday Reminder — Pending Stock Submission</h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">Subject: <b>${escapeHtml(monTpl_().subject)}</b> <span style="font-size:11.5px;">(edit the wording in Admin → Email Configuration)</span><br>
+    Goes to every CNF that has <b>not submitted stock in the last ${MON_WINDOW_DAYS} days</b>. <b>To</b> = CNF e-mail · <b>Cc</b> = mapped employees + Default CC List + ${ED_ALWAYS_CC} · the standard footer is added.
+    A CNF with a <b>blank e-mail is treated as inactive</b> and is skipped.<br>
+    <b>Automatic:</b> the server sends this every <b>Monday at 10:00 AM IST</b> (one-time setup: <code>supabase_monday_reminder.sql</code>). The button below is for sending it manually (for example a test or a missed Monday).</p>
+    ${(state.emailConfig||{}).monEnabled==='false' ? '<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:10px;">⏸ The automatic Monday mail is switched <b>OFF</b> (Admin → Email Configuration). You can still send it manually below.</div>' : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:#c0392b;">${pend.length}</div><div style="font-size:11.5px;color:var(--ink-soft);">Will receive the reminder</div></div>
+      <div style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:#1e8449;">${okc.length}</div><div style="font-size:11.5px;color:var(--ink-soft);">Submitted — no mail</div></div>
+      <div style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:var(--wheat-dim);">${noMail.length}</div><div style="font-size:11.5px;color:var(--ink-soft);">No CNF e-mail — inactive, skipped</div></div>
+    </div>
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>CNF / CFA</th><th>Last stock</th><th>To</th><th>Status</th></tr></thead><tbody>
+    ${rows.filter(x=>x.pending).map(x=>{ const lg = lgOf(x.c.code);
+      return `<tr><td><b>${escapeHtml(x.c.name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(String(x.c.code))}</span></td>
+      <td style="font-size:12px;">${x.last ? fmtD(x.last) : 'Never'}</td>
+      <td style="font-size:12px;">${x.hasMail ? escapeHtml(x.r.to.join(', ')) : '—'}</td>
+      <td style="font-size:12px;">${!x.hasMail ? '<span style="color:var(--wheat-dim);">Inactive — no e-mail</span>' : lg ? (lg.status==='Sent' ? `<span style="color:#1e8449;font-weight:700;">✓ Sent</span> <span style="font-size:11px;color:var(--wheat-dim);">${escapeHtml(lg.at||'')}</span>` : `<span style="color:var(--red);font-weight:700;" title="${escapeHtml(lg.msg||'')}">✗ Failed</span>`) : '<span style="color:var(--ink-soft);">Ready</span>'}</td></tr>`; }).join('') || '<tr><td colspan="4" style="text-align:center;padding:16px;">Every CNF has submitted stock — nothing to send.</td></tr>'}
+    </tbody></table></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+      <input type="text" id="monTestTo" value="${escapeHtml(m.testTo||'')}" placeholder="your@email — send a test copy of the 1st pending CNF here" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
+      <button class="btn btn-dark btn-sm" id="monTest" ${m.running||!keysOk||!pend.length?'disabled':''}>✉ Send Test</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+      ${m.confirm ? `<button class="btn btn-primary" id="monSendAll" ${m.running?'disabled':''}>✔ Confirm — send ${pend.length} reminder${pend.length===1?'':'s'} now</button><button class="btn btn-ghost" id="monCancel">Cancel</button>`
+        : `<button class="btn btn-primary" id="monGo" ${m.running||!keysOk||!pend.length?'disabled':''}>📨 Send reminder to ${pend.length} CNF${pend.length===1?'':'s'}</button>`}
+      <span id="monProg" style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);">${escapeHtml(m.prog||'')}</span>
+    </div>
+  </div>`;
+}
+async function monRun_(testTo){
+  const ed = edState_(), m = ed.mon, cfg = edCfg_();
+  if(m.running) return;
+  if(!edKeysOk_(cfg)){ showToast('Set up the mail sender first'); return; }
+  let list = monPending_().filter(x=>x.pending && x.hasMail);
+  if(testTo){ if(!parseEmails_(testTo).length){ showToast('Enter a valid test e-mail address'); return; } list = list.slice(0,1); }
+  if(!list.length){ showToast('Nothing to send'); return; }
+  m.running = true; m.confirm = false; m.log = []; m.prog = 'Sending…'; render();
+  const log = [];
+  for(let i=0;i<list.length;i++){
+    const x = list[i], entry = {code:String(x.c.code), name:x.c.name, status:'', msg:'', at:''};
+    const el = document.getElementById('monProg'); if(el) el.textContent = `${i+1}/${list.length} · ${x.c.name}…`;
+    try{
+      const p = {to_email: testTo ? parseEmails_(testTo).join(',') : x.r.to.join(','), cc_email: testTo ? '' : x.r.cc.join(','),
+        subject: (testTo?'[TEST] ':'') + monTpl_().subject, html_body: monBodyHtml_(x.c),
+        from_name: cfg.senderName || 'Ganesh Consumer — Stock Team', reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
+      for(let k=1;k<=3;k++){ p['attach'+k] = ''; p['attach'+k+'_name'] = ''; }
+      entry.acc = await edSendMail_(cfg, p); entry.status = 'Sent';
+    }catch(e){ entry.status = 'Failed'; entry.msg = (e&&e.message)||String(e); }
+    entry.at = istStamp_(); log.push(entry);
+    await new Promise(r=>setTimeout(r, 700));
+  }
+  m.running = false; m.log = testTo ? null : log;
+  const sent = log.filter(l=>l.status==='Sent').length, failed = log.length - sent;
+  m.prog = `Done — ${sent} sent, ${failed} failed${testTo?' (test)':''}.`;
+  showToast(m.prog); render();
+}
+function bindMon_(){
+  const ed = edState_(), m = ed.mon; if(!m) return;
+  const tt = document.getElementById('monTestTo'); if(tt) tt.oninput = ()=>{ m.testTo = tt.value; };
+  const t = document.getElementById('monTest'); if(t) t.onclick = ()=>monRun_(m.testTo||'');
+  const g = document.getElementById('monGo'); if(g) g.onclick = ()=>{ m.confirm = true; render(); };
+  const c = document.getElementById('monCancel'); if(c) c.onclick = ()=>{ m.confirm = false; render(); };
+  const a = document.getElementById('monSendAll'); if(a) a.onclick = ()=>monRun_('');
+}
 function bindEmailDash_(){
   const ed = edState_();
+  bindMon_();
   document.querySelectorAll('[data-edtype]').forEach(el=>el.onchange = ()=>{ ed.types[el.dataset.edtype] = el.checked; ed.confirm = false; render(); });
   const al = document.getElementById('edAsLink'); if(al) al.onchange = ()=>{ ed.asLink = al.checked; ed.confirm = false; render(); };
   const cb = document.getElementById('edCombine'); if(cb) cb.onchange = ()=>{ ed.combine = cb.checked; ed.confirm = false; render(); };
@@ -10703,11 +10851,13 @@ function bindGlobal(){
   document.querySelectorAll('[data-cfgcheck]').forEach(el=>el.onchange=()=>{
     if(!state.emailConfig) state.emailConfig = {};
     state.emailConfig[el.dataset.cfgcheck] = el.checked ? 'true' : 'false';
+    const card = el.closest('[data-tplcard]'); if(card) card.style.opacity = el.checked ? '' : '.6';
   });
   document.querySelectorAll('[data-previewemail]').forEach(el=>el.onclick=()=>{
     const type = el.dataset.previewemail;
-    const labels = {overdue:'Overdue Stock Reminder', ageing:'Ageing / Near-Expiry Summary', safety:'Safety Stock Breach'};
+    const labels = {mon:'Monday Pending Stock Reminder', overdue:'Overdue Stock Reminder', ageing:'Ageing / Near-Expiry Summary', safety:'Safety Stock Breach', report:'Full Submission Report'};
     const preview = buildEmailPreview_(type);
+    cfgDraft_();
     state.emailPreview = Object.assign({typeLabel: labels[type]}, preview);
     render();
   });
@@ -10716,43 +10866,24 @@ function bindGlobal(){
     const btnCloseEmailPreview = document.getElementById('btnCloseEmailPreview');
     if(btnCloseEmailPreview) btnCloseEmailPreview.onclick = ()=>{ state.emailPreview = null; render(); };
   }
-  const btnSaveEmailConfig = document.getElementById('btnSaveEmailConfig');
-  if(btnSaveEmailConfig) btnSaveEmailConfig.onclick = async ()=>{
-    const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
-    const cfg = Object.assign({}, state.emailConfig, {
-      senderName: val('cfgSenderName'), senderEmail: val('cfgSenderEmail'), replyTo: val('cfgReplyTo'), defaultCc: val('cfgDefaultCc'),
-      brevoToken: val('cfgBrevoToken').trim(), trackToken: val('cfgTrackToken').trim(), ejsPublicKey: val('cfgEjsPublic').trim(), ejsService: val('cfgEjsService').trim(), ejsTemplate: val('cfgEjsTemplate').trim(),
-      ejsPublicKey2: val('cfgEjsPublic2').trim(), ejsService2: val('cfgEjsService2').trim(), ejsTemplate2: val('cfgEjsTemplate2').trim(),
-      ejsPublicKey3: val('cfgEjsPublic3').trim(), ejsService3: val('cfgEjsService3').trim(), ejsTemplate3: val('cfgEjsTemplate3').trim(),
-      ejsPublicKey4: val('cfgEjsPublic4').trim(), ejsService4: val('cfgEjsService4').trim(), ejsTemplate4: val('cfgEjsTemplate4').trim(),
-      overdueSubject: val('cfgOverdueSubject'), overdueBody: val('cfgOverdueBody'),
-      ageingSubject: val('cfgAgeingSubject'), ageingBody: val('cfgAgeingBody'),
-      safetySubject: val('cfgSafetySubject'), safetyBody: val('cfgSafetyBody'),
-      reportSubject: val('cfgReportSubject'), reportBody: val('cfgReportBody'),
-    });
-    btnSaveEmailConfig.disabled = true; btnSaveEmailConfig.textContent = 'Saving…';
+  document.querySelectorAll('[data-saveemailcfg]').forEach(btn=>btn.onclick = async ()=>{
+    const all = document.querySelectorAll('[data-saveemailcfg]');
+    cfgDraft_();
+    state.emailConfig.overdueEnabled = 'false';   // the old daily overdue mail is replaced by the Monday Pending Stock Reminder
+    all.forEach(b=>{ b.disabled = true; b.textContent = 'Saving…'; });
     try{
-      await saveEmailConfigToServer(cfg);
+      await saveEmailConfigToServer(state.emailConfig);
       showToast('✓ Email configuration saved');
     }catch(e){ showToast('Could not save — check connection'); }
-    btnSaveEmailConfig.disabled = false; btnSaveEmailConfig.textContent = 'Save Email Configuration';
+    all.forEach(b=>{ b.disabled = false; b.textContent = 'Save Email Configuration'; });
     render();
-  };
-  // Was never wired up — the button and input existed in the markup but
-  // had no click handler at all, so clicking it did visibly nothing (no
-  // error either, since nothing ever ran). This is that missing wiring.
-  const btnSendTestEmail = document.getElementById('btnSendTestEmail');
-  if(btnSendTestEmail) btnSendTestEmail.onclick = async ()=>{
-    const toAddress = (document.getElementById('cfgTestEmailTo')||{}).value || '';
-    if(!toAddress.trim()){ showToast('⚠ Enter an email address first'); return; }
-    btnSendTestEmail.disabled = true; btnSendTestEmail.textContent = 'Sending…';
-    try{
-      const result = await apiPost('sendTestEmail', {toAddress: toAddress.trim()});
-      if(result && result.ok) showToast(`✓ Test email sent to ${toAddress.trim()}`);
-      else showToast(`⚠ ${(result && result.error) || 'Send failed — check Email Log below'}`);
-    }catch(e){ showToast(`⚠ ${(e&&e.message)||'Could not reach the server — check connection'}`); }
-    btnSendTestEmail.disabled = false; btnSendTestEmail.textContent = '✉ Send Test Email';
-  };
+  });
+  document.querySelectorAll('[data-tpltest]').forEach(btn=>btn.onclick = ()=>tplTest_(btn.dataset.tpltest, btn));
+  document.querySelectorAll('[data-tplreset]').forEach(btn=>btn.onclick = ()=>{
+    const a = document.getElementById('cfgMonSubject'), b = document.getElementById('cfgMonBody');
+    if(a) a.value = MON_DEF_SUBJECT; if(b) b.value = MON_DEF_BODY; showToast('Wording reset — click Save to keep it');
+  });
+  const tplTo = document.getElementById('tplTestTo'); if(tplTo) tplTo.oninput = ()=>{ state.tplTestTo = tplTo.value; };
   const btnMisRefresh = document.getElementById('btnMisRefresh');
   if(btnMisRefresh) btnMisRefresh.onclick = async ()=>{
     btnMisRefresh.textContent = 'Refreshing…'; btnMisRefresh.disabled = true;
