@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.180';
+const APP_VERSION = '2026-12-29.181';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4556,9 +4556,8 @@ async function senderTest_(which, btn){
   try{
     if(which==='ejs'){
       const a = edAccounts_(cfg)[0]; if(!a) throw new Error('No EmailJS account is set up');
-      const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({service_id:a.svc, template_id:a.tpl, user_id:a.pub, template_params:p})});
-      const t = await r.text();
+      const r = await edEjsPost_(a, p);
+      const t = r.text;
       if(!r.ok) throw new Error(`EmailJS account ${a.n}: ${(t||('HTTP '+r.status)).slice(0,200)}`);
       mailLog_({mode:'Test', source:'Connection test — EmailJS'}, p, a.n, null);
       say(`✓ EmailJS (account ${a.n}) accepted the mail — check the inbox of ${to.join(', ')} (and Spam)`, true);
@@ -7191,6 +7190,27 @@ async function edSendBrevo_(cfg, params){
 function edQuotaErr_(status, text){ return [402,403,426].includes(status) || /limit|quota|exceed|monthly/i.test(String(text||'')); }
 // Sends through the active EmailJS account; when that account's quota is used up it moves to the next one
 // (the position is remembered, so the next mail does not retry an exhausted account). Returns the account number used.
+// One call to the EmailJS API. A template ID that is "not found" is usually an I / l mix-up or a missing "template_" prefix:
+// the look-alike variants are tried once and the one that works is remembered.
+function edTplVariants_(t){
+  const set = new Set([t]), out = [t], add = x=>{ if(!set.has(x)){ set.add(x); out.push(x); } };
+  const sw = x=>x.replace(/[lI]/g, c=>c==='l'?'I':'l');
+  [t, sw(t)].forEach(x=>{ add(x); if(!/^template_/i.test(x)) add('template_'+x); });
+  return out;
+}
+async function edEjsPost_(a, params){
+  const post = async tpl => { const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({service_id:a.svc, template_id:tpl, user_id:a.pub, template_params:params})}); return {ok:r.ok, status:r.status, text:await r.text()}; };
+  const fix = lsGet('edTplFix') || {};
+  let res = await post(fix[a.tpl] || a.tpl);
+  if(!res.ok && /template id.*not found|not found.*template/i.test(res.text||'')){
+    for(const c of edTplVariants_(a.tpl).slice(1)){
+      const r2 = await post(c);
+      if(r2.ok){ fix[a.tpl] = c; lsSet('edTplFix', fix); return r2; }
+    }
+  }
+  return res;
+}
 async function edSendMail_(cfg, params){
   const accs = edAccounts_(cfg);
   if(!accs.length){
@@ -7204,9 +7224,8 @@ async function edSendMail_(cfg, params){
   let lastErr = null;
   for(const a of order){
     for(let attempt=0; attempt<2; attempt++){
-      const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({service_id:a.svc, template_id:a.tpl, user_id:a.pub, template_params:params})});
-      const t = await r.text();
+      const r = await edEjsPost_(a, params);
+      const t = r.text;
       if(r.ok){ lsSet('edAcc', {month, n:a.n}); return a.n; }
       lastErr = new Error(`Account ${a.n}: ${(t||('HTTP '+r.status)).slice(0,160)}`);
       if(r.status===429 && attempt===0 && !/limit|quota|exceed|monthly/i.test(t)){ await new Promise(x=>setTimeout(x,1600)); continue; }   // only the 1-per-second rate limit: wait and retry
