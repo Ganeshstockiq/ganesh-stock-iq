@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.205';
+const APP_VERSION = '2026-12-29.211';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -3659,7 +3659,7 @@ function enteredKgFor(code){
 // progress counts (Pending, category-complete, required-remaining) and
 // the actual submit-blocking check below always agree with each other.
 function batchFilled(code){
-  if(isSpecialVar_(code)) return true; // not received / wrong product — recorded without an MFD
+  if(isSpecialVar_(code)) return nfReasonOk_(code); // not received / wrong product — recorded without an MFD (Stock Not Found also needs its reason)
   const batches = state.draftItems[code] || [];
   return batches.some(b=>b.qty!==undefined && b.qty!=='' && b.mfd);
 }
@@ -3817,6 +3817,14 @@ const VAR_OPTS = {
   short:  [['stock_missing','Stock Not Found'],['short_delivery','Delivery Short'],['damage','Damaged Stock'],['wrong_product','Different Product'],['other','Others']],
   excess: [['extra_delivery','Delivery Excess'],['delivery_mismatch','Delivery Mismatch'],['other','Others']]
 };
+// Why the stock was not found at the CNF — the CNF must pick one (or write its own under Other)
+const NF_REASONS = [['damage_transit','Damaged in Transit (Transporter)'],['not_delivered','Not Delivered by Company / Plant'],['lost_transit','Lost in Transit'],['other','Other (write reason)']];
+function nfReasonLabel_(sel){
+  if(!sel || !sel.nfReason) return '';
+  if(sel.nfReason==='other'){ return String(sel.nfOther||'').trim(); }
+  return (NF_REASONS.find(o=>o[0]===sel.nfReason)||[])[1] || '';
+}
+function nfReasonOk_(code){ const sel = varSel_(code)||{}; return sel.opt!=='not_received' || !!nfReasonLabel_(sel); }
 function varSel_(code){ return (state.varianceSel && state.varianceSel[code]) || null; }
 function isSpecialVar_(code){ const sel = varSel_(code)||{}; return sel.opt==='not_received' || (sel.opt==='wrong_product' && !!sel.wrongCode); }
 function varProdName_(code){ const p = state.masters.products.find(pp=>pp.code===code); return p ? p.name : code; }
@@ -3849,7 +3857,7 @@ function reasonText_(code){
   // product that came INSTEAD of another one: the excess over SAP is that product (auto, no choice needed)
   if(sel.subFor && !sel.manual && dir==='excess') return `${q} - Different product received instead of ${varProdName_(sel.subFor)} (${sel.subFor})`;
   if(sel.opt==='wrong_product') return (dir==='short' && sel.wrongCode) ? `${q} - Different product: received ${varProdName_(sel.wrongCode)} (${sel.wrongCode}) instead` : '';
-  if(sel.opt==='not_received') return dir==='short' ? `${q} - Stock Not Found` : '';
+  if(sel.opt==='not_received'){ const nf = nfReasonLabel_(sel); return (dir==='short' && nf) ? `${q} - Stock Not Found — ${nf}` : ''; }
   if(!sel.opt || sel.opt==='wrong_pending' || sel.opt==='wrong_received') return '';
   if(varStale_(code)) return '';
   const valid = (VAR_OPTS[dir]||[]).some(o=>o[0]===sel.opt);
@@ -3863,11 +3871,14 @@ function varBlockHtml_(code, ctx){
   const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   const sel = varSel_(code)||{};
   const p = state.masters.products.find(pp=>pp.code===code);
-  if(sel.opt==='not_received' && (!ctx.filled || reasonText_(code))){
+  if(sel.opt==='not_received' && (!ctx.filled || reasonText_(code) || !nfReasonLabel_(sel))){
     const sapKg = ctx.sapRow ? ctx.sapRow.currentStockKg : 0, txt = reasonText_(code);
     return `<div class="reason-row var-nf" data-varblock="${code}">
       <div class="var-nf-t">✓ Stock Not Found at CNF</div>
       <div class="var-nf-s">${ctx.filled ? `SAP shows ${fmtKg(sapKg)} kg, physically available ${fmtKg(enteredKgFor(code))} kg. The shortfall is saved as <b>Stock Not Found</b>.` : `SAP shows ${fmtKg(sapKg)} kg but nothing was found physically. No MFD needed.`}</div>
+      <div style="margin:8px 0 4px;"><label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Why was it not found? <span style="color:#c0392b;">*</span></label>
+        <select data-nfreason="${code}" style="width:100%;"><option value="">Select reason…</option>${NF_REASONS.map(o=>`<option value="${o[0]}" ${sel.nfReason===o[0]?'selected':''}>${esc(o[1])}</option>`).join('')}</select>
+        ${sel.nfReason==='other' ? `<input type="text" data-nfother="${code}" value="${esc(sel.nfOther||'')}" placeholder="Write the reason…" maxlength="120" style="width:100%;margin-top:6px;">` : ''}</div>
       ${txt ? `<div class="var-preview">Will be saved as: <b>${esc(txt)}</b></div>` : ''}
       <div class="var-nf-h">Some stock is available after all? Enter its MFD and quantity above — only the shortfall is recorded.</div>
       <button type="button" class="btn btn-ghost btn-sm" data-varundo="${code}">Undo</button></div>`;
@@ -4035,7 +4046,7 @@ function SapProductRow(sapRow){
   const hasSafetyNorm = safetyNorm>0;
   const belowSafety = filled && hasSafetyNorm && totalKg < safetyNorm;
   return `
-  <div class="prow ${filled||isSpecialVar_(p.code)?'filled':''} ${needsReason && !reasonFilled?'needs-reason':''}" data-prow="${p.code}">
+  <div class="prow ${filled||(isSpecialVar_(p.code)&&nfReasonOk_(p.code))?'filled':''} ${(needsReason && !reasonFilled)||!nfReasonOk_(p.code)?'needs-reason':''}" data-prow="${p.code}">
     <div class="pinfo">
       <div class="pname">${p.name} <span class="cat-pill">${p.category}</span></div>
       <div class="pmeta">${p.code} · SAP Current Stock <b>${fmtKg(sapRow.currentStockKg)}kg</b>${formatUomEquivalents(sapRow.currentStockKg, p)}${filled?` · Entered <b>${fmtKg(totalKg)}kg</b>${formatUomEquivalents(totalKg, p)}`:''}
@@ -7182,10 +7193,23 @@ function edState_(){
 }
 // Default tick-set of the Email Dashboard: the CNFs that submitted recently (same setting as Export Centre); all CNFs if none/off.
 function edRecentCodes_(){ const r = new Set(recentCnfCodes_().map(String)); return edCnfs_().map(c=>String(c.code)).filter(k=>r.has(k)); }
+function edRecentTodo_(){ return edRecentCodes_().filter(c=>!(state.edSkipSent!==false && edSentAt_(c))); }
+// Registry of what was already mailed: CNF + the submission it was based on + which reports → never auto-ticked again for the same report.
+function edSentKey_(code){ const ed = edState_(), sub = latestSubmissionFor(code); return String(code)+'|'+(sub?sub.date:'')+'|'+['body','cmp','var'].filter(k=>ed.types[k]).join('+')+(ed.combine?'c':'s'); }
+function edSentReg_(){ let r = null; try{ r = lsGet('edSent'); }catch(e){} return (r && typeof r==='object') ? r : {}; }
+function edSentAt_(code){ return edSentReg_()[edSentKey_(code)] || ''; }
+function edMarkSent_(code){
+  const r = edSentReg_(); r[edSentKey_(code)] = istStamp_();
+  const ks = Object.keys(r); if(ks.length>800) ks.slice(0, ks.length-800).forEach(k=>delete r[k]);
+  try{ lsSet('edSent', r); }catch(e){}
+}
 function edSelCodes_(){
   const ed = edState_(); if(ed.sel!==null) return ed.sel;
-  if(state.autoRecent!==false){ const r = edRecentCodes_(); if(r.length) return r; }
-  return edCnfs_().map(c=>String(c.code));
+  const skip = c => state.edSkipSent!==false && !!edSentAt_(c);
+  let base = null;
+  if(state.autoRecent!==false){ const r = edRecentCodes_(); if(r.length) base = r; }
+  if(!base) base = edCnfs_().map(c=>String(c.code));
+  return base.filter(c=>!skip(c));
 }
 function edTargets_(){
   const ed = edState_();
@@ -7238,6 +7262,7 @@ function EmailDashboardScreen(){
     if(!x.r.to.length) return `<span style="color:var(--red);font-weight:600;">No CNF email</span>`;
     if(!x.sub) return `<span style="color:var(--wheat-dim);">No submission</span>`;
     if(x.lg) return x.lg.status==='Sent' ? `<span style="color:#1e8449;font-weight:700;">✓ Sent</span> <span style="font-size:11px;color:var(--ink-soft);">${escapeHtml(x.lg.at||'')}</span>` : x.lg.status==='Failed' ? `<span style="color:var(--red);font-weight:700;" title="${escapeHtml(x.lg.msg||'')}">✗ Failed</span>` : `<span style="color:var(--wheat-dim);">${escapeHtml(x.lg.status)}</span>`;
+    { const at = edSentAt_(x.c.code); if(at) return `<span style="color:#1e8449;font-weight:700;">✓ Already sent</span> <span style="font-size:11px;color:var(--ink-soft);">${escapeHtml(at)}</span>`; }
     return `<span style="color:var(--ink-soft);">Ready</span>`;
   };
   return `
@@ -7260,9 +7285,10 @@ function EmailDashboardScreen(){
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
       <h4 style="margin:0;">Recipients <span style="font-family:var(--mono);font-weight:400;color:var(--wheat-dim);">(${targets.length} of ${cnfs.length} selected)</span></h4>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <button class="btn btn-primary btn-sm" id="edRecent" ${recentSet.size?'':'disabled'}>⚡ Select recently submitted (${recentSet.size})</button>
+        <button class="btn btn-primary btn-sm" id="edRecent" ${edRecentTodo_().length?'':'disabled'}>⚡ Select recently submitted (${edRecentTodo_().length})</button>
         <label style="font-size:12px;display:flex;align-items:center;gap:5px;">last <select id="edRecentDays" style="width:auto;padding:4px 6px;">${[3,7,10,15,30,60].map(d=>`<option value="${d}" ${d===nDays?'selected':''}>${d} days</option>`).join('')}</select></label>
         <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="edAutoRecent" ${state.autoRecent!==false?'checked':''}> Auto-tick them</label>
+        <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;" title="A CNF that already received this same report (same stock submission) is not ticked again"><input type="checkbox" id="edSkipSent" ${state.edSkipSent!==false?'checked':''}> Skip already sent</label>
         <button class="btn btn-ghost btn-sm" id="edAll">Select all</button> <button class="btn btn-ghost btn-sm" id="edNone">Clear</button></div>
     </div>
     <div class="tablewrap"><table class="dtable">
@@ -7559,7 +7585,7 @@ async function edRun_(testTo){
               from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
             for(let i=1;i<=3;i++){ p['attach'+i] = b.atts[i-1] ? b.atts[i-1].data : ''; p['attach'+i+'_name'] = b.atts[i-1] ? b.atts[i-1].name : ''; }
             entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Email Dashboard — '+entry.reports, cnf_code:code, cnf_name:cnf.name});
-            entry.status = 'Sent';
+            entry.status = 'Sent'; if(!testTo) edMarkSent_(code);
           }
         }catch(e){ entry.status = 'Failed'; entry.msg = (e && e.message) || String(e); }
         entry.at = istStamp_(); log.push(entry);
@@ -7570,7 +7596,7 @@ async function edRun_(testTo){
   ed.running = false; ed.log = log; ed.lastAt = istStamp_() + (testTo ? ' (test)' : '');
   const sent = log.filter(l=>l.status==='Sent').length, failed = log.filter(l=>l.status==='Failed').length;
   ed.prog = `Done — ${sent} sent${routeSummary_(log)}, ${failed} failed, ${log.length-sent-failed} skipped.`;
-  if(!testTo){ lsSet('edRun', {at:ed.lastAt, log, runId}); ed.runId = runId; ed.track = null; }
+  if(!testTo){ lsSet('edRun', {at:ed.lastAt, log, runId}); ed.runId = runId; ed.track = null; ed.sel = null; }
   showToast(ed.prog); render();
 }
 function fmtIST_(iso){
@@ -7897,7 +7923,8 @@ function bindEmailDash_(){
     ed.sel = [...cur]; ed.confirm = false; render();
   });
   const all = document.getElementById('edAll'); if(all) all.onclick = ()=>{ ed.sel = edCnfs_().map(c=>String(c.code)); ed.confirm = false; render(); };
-  const er = document.getElementById('edRecent'); if(er) er.onclick = ()=>{ ed.sel = edRecentCodes_(); ed.confirm = false; render(); };
+  const er = document.getElementById('edRecent'); if(er) er.onclick = ()=>{ ed.sel = edRecentTodo_(); ed.confirm = false; render(); };
+  const ess = document.getElementById('edSkipSent'); if(ess) ess.onchange = ()=>{ state.edSkipSent = ess.checked; ed.sel = null; ed.confirm = false; render(); };
   const erd = document.getElementById('edRecentDays'); if(erd) erd.onchange = ()=>{ state.recentDays = Number(erd.value)||7; if(state.autoRecent!==false) ed.sel = null; ed.confirm = false; render(); };
   const ear = document.getElementById('edAutoRecent'); if(ear) ear.onchange = ()=>{ state.autoRecent = ear.checked; ed.sel = null; ed.confirm = false; render(); };
   const none = document.getElementById('edNone'); if(none) none.onclick = ()=>{ ed.sel = []; ed.confirm = false; render(); };
@@ -9370,8 +9397,19 @@ const VAR_KINDS = {
   excess: {label:'Excess',             bg:'#fdebd0', fg:'#9c640c', head:'#d68910'}
 };
 const VAR_ORDER = ['wrong','damage','short','excess'];
+// "Stock Not Found — <why>": the why, tidied to a fixed set so the reports can group it ('' = none stated)
+function nfDetail_(reason){
+  const m = /stock not found\s*[—–-]\s*(.+)$/i.exec(String(reason||'')); if(!m) return '';
+  const d = m[1].trim().toLowerCase();
+  if(/nothing physical|partly short|partly found/.test(d)) return '';
+  if(/transit/.test(d) && /damag/.test(d)) return 'Damaged in Transit';
+  if(/not delivered|company|plant/.test(d)) return 'Not Delivered by Company';
+  if(/lost/.test(d)) return 'Lost in Transit';
+  return 'Other';
+}
 function varKind_(reason, diff){
   const t = String(reason||'').toLowerCase();
+  if(/stock not found\s*[—–-]/.test(t)) return diff<0 ? 'short' : 'excess';     // a not-found line is never counted as "damaged stock" because its reason mentions damage
   if(/(wrong|different) product/.test(t)) return 'wrong';
   if(/damage/.test(t)) return 'damage';
   return diff<0 ? 'short' : 'excess';
@@ -9419,6 +9457,7 @@ function varSubtotals_(recs){
 function varReasonLabel_(o){
   const t = String(o.reason||'').toLowerCase(), dir = o.diff<0 ? 'Short' : 'Excess';
   if(!t.trim()) return 'No Reason Given — '+dir;
+  { const nf = nfDetail_(o.reason); if(nf) return 'Stock Not Found — '+nf; }                // Stock Not Found with its own reason comes first
   if(/different product|wrong product/.test(t)) return 'Different Product';
   if(/damage/.test(t)) return 'Damaged Stock';
   if(/stock (missing|not found)|not received/.test(t)) return (o.entered!=null && o.entered<0.05) ? 'Stock Not Found — Nothing Physical' : 'Stock Not Found — Partly Short';
@@ -9595,7 +9634,7 @@ function varianceSummaryRows_(rows, opts){
     if(label==='Different Product'){
       const m = /received (.+?) \((\d+)\) instead/i.exec(String(o.reason||''));
       p.note = o.diff<0 ? (m ? ` → received ${m[1]}` : ' → another product came') : ' (received instead)';
-    } else if(label==='Stock Not Found'){ p.note = o.entered<0.05 ? ' · nothing found' : ' · partly found'; }
+    } else if(label==='Stock Not Found'){ const nd = nfDetail_(o.reason); p.note = (o.entered<0.05 ? ' · nothing found' : ' · partly found') + (nd ? ' · '+nd : ''); }
   });
   const rank = l=> l==='Stock Not Found' ? 0 : l==='Different Product' ? 1 : 2;
   Array.from(groups.values()).sort((a,b)=>rank(a.label)-rank(b.label) || b.kg-a.kg).forEach(g=>{
@@ -12588,6 +12627,11 @@ function bindVarEventsOnce_(){
       if(!t.value) delete state.varianceSel[code].opt;
       after(code);
       const o = document.querySelector(`[data-reasonother="${code}"]`); if(o) o.focus();
+    } else if(t && t.matches && t.matches('[data-nfreason]')){
+      const code = t.dataset.nfreason;
+      state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {nfReason:t.value});
+      autoSaveDraft(); rerenderOneRow(code);
+      const o = document.querySelector(`[data-nfother="${code}"]`); if(o) o.focus();
     } else if(t && t.matches && t.matches('[data-wrongsearch]')){
       const code = t.dataset.wrongsearch, v = String(t.value||'').trim().toLowerCase();
       const hit = state.masters.products.find(pp=>pp.code!==code && (`${pp.name} (${pp.code})`.toLowerCase()===v || pp.code.toLowerCase()===v || pp.name.toLowerCase()===v));
@@ -12597,7 +12641,17 @@ function bindVarEventsOnce_(){
   });
   document.addEventListener('input', e=>{
     const t = e.target;
-    if(t && t.matches && t.matches('[data-reasonother]')){
+    if(t && t.matches && t.matches('[data-nfother]')){
+      const code = t.dataset.nfother;
+      state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {nfOther:t.value});
+      autoSaveDraft();
+      const blk = t.closest('[data-varblock]'); const pv = blk && blk.querySelector('.var-preview');
+      const txt = reasonText_(code), esc2 = x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+      if(pv) pv.innerHTML = txt ? 'Will be saved as: <b>'+esc2(txt)+'</b>' : '';
+      else if(txt && blk){ const d=document.createElement('div'); d.className='var-preview'; d.innerHTML='Will be saved as: <b>'+esc2(txt)+'</b>'; blk.appendChild(d); }
+      const row = t.closest('[data-prow]'); if(row) row.classList.toggle('needs-reason', !txt);
+      updateRowMeta(code);
+    } else if(t && t.matches && t.matches('[data-reasonother]')){
       const code = t.dataset.reasonother;
       state.varianceSel[code] = Object.assign({}, state.varianceSel[code]||{}, {other:t.value});
       autoSaveDraft();
@@ -12616,7 +12670,8 @@ function bindVarEventsOnce_(){
       delete state.draftItems[code];
       state.varianceSel[code] = {opt:'not_received'};
       autoSaveDraft(); rerenderOneRow(code);
-      showToast('Marked as Stock Not Found — SAP quantity is saved as short. No MFD needed.');
+      showToast('Stock Not Found — now choose the reason');
+      setTimeout(()=>{ const i = document.querySelector(`[data-nfreason="${code}"]`); if(i){ i.scrollIntoView({block:'center', behavior:'smooth'}); i.focus(); } }, 80);
     } else if(b.dataset.wrongbtn){
       chooseDifferentProduct_(b.dataset.wrongbtn);
     } else if(b.dataset.varmanual){
