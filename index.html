@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.199';
+const APP_VERSION = '2026-12-29.200';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4373,6 +4373,7 @@ function EmployeeMappingScreen(){
     <div style="margin-top:10px;display:grid;gap:6px;">
       ${[['update','Update','CNFs in the file get exactly the e-mails written in the file. CNFs not in the file, and blank cells, stay as they are.'],['add','Add only','Keep everything already saved; just add the new e-mails from the file.'],['replace','Replace all','Delete every existing mapping first, then load the file.']].map(([v,t,d],i)=>`<label style="display:flex;gap:9px;align-items:flex-start;font-size:12.5px;cursor:pointer;"><input type="radio" name="mapImpMode" value="${v}" ${i===0?'checked':''} style="margin-top:3px;"><span><b>${t}</b> — <span style="color:var(--ink-soft);">${d}</span></span></label>`).join('')}
     </div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-top:10px;cursor:pointer;"><input type="checkbox" id="mapImpOwn" checked style="margin-top:3px;"><span><b>Also update each CNF's own e-mail (To)</b> from the "CNF E-mail (To)" column — saved straight into CNF Master. A blank cell leaves the e-mail as it is.</span></label>
     <div id="mapImpMsg" style="margin-top:10px;font-size:12px;color:var(--ink-soft);line-height:1.6;"></div>
   </div>
   <div class="panel-card">
@@ -7059,26 +7060,32 @@ function parseMappingPaste_(text, cnfs){
 // ---- CNF-wise CC import / export (one row per CNF, e-mails comma-separated) ----
 function mapEmailsOf_(code){ const seen=new Set(), out=[]; (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(code)).forEach(m=>parseEmails_(m.employeeEmail).forEach(e=>{ if(!seen.has(e)){ seen.add(e); out.push(e); } })); return out; }
 function parseMapSheet_(raw, cnfs){
-  let hi = -1, cC = -1, cE = -1;
+  let hi = -1, cC = -1, cE = -1, cM = -1;
   for(let i=0;i<Math.min(raw.length,15);i++){
     const hn = (raw[i]||[]).map(h=>String(h||'').trim().toLowerCase());
     const c = hn.findIndex(h=>h==='cnf code' || h==='code' || h==='cnf');
     const e = hn.findIndex(h=>/^cc\b/.test(h) || h==='emails' || h==='e-mails');
-    if(c>-1 && e>-1){ hi = i; cC = c; cE = e; break; }
+    if(c>-1 && e>-1){ hi = i; cC = c; cE = e; cM = hn.findIndex(h=>/^cnf e-?mail/.test(h)); break; }
   }
   if(hi<0) throw new Error('Columns not found — the file needs "CNF Code" and "CC E-mails" columns (use the downloaded sheet).');
   const valid = new Map((cnfs||[]).map(c=>[String(c.code).trim().toLowerCase(), String(c.code)]));
-  const rows = new Map(), unknown = [], badMail = [];
+  const rows = new Map(), unknown = [], badMail = [], cnfMail = new Map();
   raw.slice(hi+1).forEach(r=>{
     const codeRaw = String(r[cC]==null?'':r[cC]).trim(); if(!codeRaw) return;
     const code = valid.get(codeRaw.toLowerCase());
     const cell = String(r[cE]==null?'':r[cE]);
     if(!code){ unknown.push(codeRaw); return; }
     const emails = parseEmails_(cell);
+    if(cM>-1){ const own = parseEmails_(String(r[cM]==null?'':r[cM])); if(own.length) cnfMail.set(code, own.join(', ')); }   // the CNF's own address (To); blank = leave as is
     cell.split(/[,;\s|]+/).filter(t=>t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.replace(/[.)]+$/,''))).forEach(t=>badMail.push(code+': '+t));
     rows.set(code, (rows.get(code)||[]).concat(emails));
   });
-  return {rows, unknown, badMail};
+  return {rows, unknown, badMail, cnfMail};
+}
+function applyCnfMails_(parsed){
+  let changed = 0;
+  parsed.cnfMail.forEach((mail, code)=>{ const c = (state.masters.cnfs||[]).find(x=>String(x.code)===String(code)); if(c && String(c.email||'').trim().toLowerCase() !== mail.toLowerCase()){ c.email = mail; changed++; } });
+  return changed;
 }
 function applyMapImport_(parsed, mode){
   const list0 = (state.employeeMappings||[]).slice(), nameOf = {};
@@ -11282,7 +11289,7 @@ function bindGlobal(){
     try{
       const wb = new ExcelJS.Workbook(); wb.creator = 'CFA Stock Audit';
       const ws = wb.addWorksheet('CNF-wise CC');
-      ws.addRow(['CNF Code','CNF Name','CNF E-mail (info only)','CC E-mails (comma separated)']);
+      ws.addRow(['CNF Code','CNF Name','CNF E-mail (To)','CC E-mails (comma separated)']);
       const hr = ws.getRow(1); hr.font = {bold:true, color:{argb:'FFFFFFFF'}}; hr.eachCell(c=>{ c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F3A5F'}}; });
       (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).forEach(c=>ws.addRow([String(c.code), c.name, c.email||'', mapEmailsOf_(c.code).join(', ')]));
       ws.columns = [{width:12},{width:36},{width:34},{width:80}];
@@ -11303,10 +11310,16 @@ function bindGlobal(){
       const mode = (document.querySelector('input[name=mapImpMode]:checked')||{}).value || 'update';
       if(mode==='replace' && !confirm('Replace ALL existing mappings with the contents of this file?')){ mapFile.value=''; return; }
       const r = applyMapImport_(parsed, mode);
+      let ownChanged = 0, ownMsg = '';
+      if(parsed.cnfMail.size && (document.getElementById('mapImpOwn')||{checked:true}).checked){
+        ownChanged = applyCnfMails_(parsed);
+        if(ownChanged){ try{ await saveMasters(); ownMsg = `<br><b style="color:var(--green);">✓ ${ownChanged} CNF e-mail(s) (To) updated and saved in CNF Master.</b>`; }catch(e){ ownMsg = '<br><b style="color:var(--red);">CNF e-mails changed here but could not be saved — check connection and import again.</b>'; } }
+        else ownMsg = '<br>CNF e-mails (To) in the file already match CNF Master — nothing to change.';
+      }
       showToast(`✓ ${r.cnfs} CNF(s) read — click Save Mappings`);
       render();
       const m2 = document.getElementById('mapImpMsg');
-      if(m2) m2.innerHTML = `<b style="color:var(--green);">✓ ${r.cnfs} CNF(s) processed, ${r.added} e-mail line(s) ${mode==='add'?'added':'loaded'}.</b> Check the table above, then click <b>Save Mappings</b>.`
+      if(m2) m2.innerHTML = `<b style="color:var(--green);">✓ ${r.cnfs} CNF(s) processed, ${r.added} e-mail line(s) ${mode==='add'?'added':'loaded'}.</b> Check the table above, then click <b>Save Mappings</b>.`+ownMsg
         + (parsed.unknown.length?`<br>Skipped — unknown CNF code: ${escapeHtml([...new Set(parsed.unknown)].join(', '))}`:'')
         + (parsed.badMail.length?`<br>Ignored — not a valid e-mail: ${escapeHtml(parsed.badMail.slice(0,12).join(', '))}${parsed.badMail.length>12?' …':''}`:'');
     }catch(e){ if(msg) msg.innerHTML = '<span style="color:var(--red);">'+escapeHtml(e.message||'Could not read this file')+'</span>'; }
