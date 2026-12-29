@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.213';
+const APP_VERSION = '2026-12-29.215';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4474,7 +4474,7 @@ function EmailConfigScreen(){
         ${[['emailjs','EmailJS','mis.support@ganeshconsumer.com — sender name is the Outlook mailbox name; uses Brevo only if EmailJS runs out'],['brevo','Brevo','Sender name: '+ED_SENDER_NAME+' — no EmailJS involved']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px;cursor:pointer;"><input type="radio" name="cfgManualVia" data-cfgradio="manualVia" value="${v}" ${(cfg.manualVia||'emailjs')===v?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${d}</span></span></label>`).join('')}
       </div>
     </div>
-    <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:12px;cursor:pointer;"><input type="checkbox" data-cfgcheck="manualBackup" ${cfg.manualBackup==='true'?'checked':''}> If every EmailJS account is out of quota, send through <b>Brevo</b> instead (otherwise the mail is not sent and shows as Failed)</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:12px;cursor:pointer;"><input type="checkbox" data-cfgcheck="manualBackup" ${cfg.manualBackup!=='false'?'checked':''}> If EmailJS fails on every account (login expired, quota used up, any error), send the mail through <b>Brevo</b> instead — so no CNF is missed (recommended)</label>
   </div>
 
   <div class="panel-card">
@@ -7521,15 +7521,16 @@ async function edSendMail_(cfg, params){
       if(r.ok){ lsSet('edAcc', {month, n:a.n}); return a.n; }
       lastErr = new Error(`Account ${a.n}: ${(t||('HTTP '+r.status)).slice(0,160)}`);
       if(r.status===429 && attempt===0 && !/limit|quota|exceed|monthly/i.test(t)){ await new Promise(x=>setTimeout(x,1600)); continue; }   // only the 1-per-second rate limit: wait and retry
-      if(edQuotaErr_(r.status, t)) break;                        // this account is used up — go to the next one
+      if(edQuotaErr_(r.status, t) || /invalid grant|reconnect|unauthori|authenticat|forbidden|expired|revoked|account.*(not found|disabled)|service.*(not found|disabled)/i.test(t) || r.status===401 || r.status===403){ break; }   // this account is used up / its login is broken — go to the next one
       lastErr.message += ' [mail size ' + Math.round(JSON.stringify(params).length/1024) + ' KB — EmailJS free plan allows about 50 KB]';
+      if(cfg.manualBackup!=='false' && cfg.brevoToken && !/invalid.*(address|email)|recipient/i.test(t)){ break; }   // Brevo backup is on: try Brevo instead of failing
       throw lastErr;                                              // a real problem with the mail itself (bad address, template…) — another account would fail too
     }
   }
-  if(cfg.manualBackup==='true' && cfg.brevoToken && lastErr && edQuotaErr_(0, lastErr.message)){     // only when Admin ticked "use Brevo as backup"
+  if(cfg.manualBackup!=='false' && cfg.brevoToken && lastErr){     // Brevo backup (ON unless Admin switched it off)
     await edSendBrevo_(cfg, params); return 'Brevo (backup)';
   }
-  throw new Error('All EmailJS accounts have reached their limit. ' + (lastErr?lastErr.message:''));
+  throw new Error('EmailJS could not send the mail. ' + (lastErr?lastErr.message:''));
 }
 async function edRun_(testTo){
   const ed = edState_(), cfg = edCfgSend_();
@@ -7724,10 +7725,10 @@ function MailReportScreen(){
     </div>
     <div class="chip-row" style="margin-bottom:8px;">${chip('mailmode','mode','ALL','All')}${chip('mailmode','mode','Automatic','Automatic')}${chip('mailmode','mode','Manual','Manual (click)')}${chip('mailmode','mode','Test','Tests')}
       <span style="width:14px;"></span>${chip('maildays','days',7,'Last 7 days')}${chip('maildays','days',30,'Last 30 days')}${chip('maildays','days',62,'Last 62 days')}</div>
-    <div class="tablewrap"><table class="dtable"><thead><tr><th>Date &amp; time (IST)</th><th>Type</th><th>Mail</th><th>CNF / CFA</th><th>To</th><th>Sent via</th><th>Status</th></tr></thead><tbody>
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>Date &amp; time (IST)</th><th>Type</th><th>Subject</th><th>CNF / CFA</th><th>To</th><th>Sent via</th><th>Status</th></tr></thead><tbody>
     ${rows.slice(0,300).map(r=>`<tr>
       <td style="font-size:12px;white-space:nowrap;">${escapeHtml(fmtIST_(r.ts))}</td><td>${modePill(r.mode)}</td>
-      <td style="font-size:12px;max-width:230px;">${escapeHtml(r.source||'—')}</td>
+      <td style="font-size:12px;max-width:260px;"><b>${escapeHtml(r.subject||r.source||'—')}</b>${r.subject&&r.source?`<div style="font-size:10.5px;color:var(--wheat-dim);">${escapeHtml(r.source)}</div>`:''}</td>
       <td style="font-size:12px;">${r.cnf_name?`<b>${escapeHtml(r.cnf_name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(r.cnf_code||'')}</span>`:'—'}</td>
       <td style="font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(r.to||'')}">${escapeHtml(r.to||'—')}</td>
       <td style="font-size:12px;">${escapeHtml(String(r.sender||'—').replace(/^EmailJS (?=Brevo)/,''))}</td>
@@ -7747,9 +7748,9 @@ function bindMailRep_(){
     if(!rows.length) return;
     try{
       const wb = await buildXlsxWorkbook({title:'E-mail Report', subtitle:`${F.mode==='ALL'?'All mails':F.mode} · last ${F.days} days · generated ${fmtIST_(new Date().toISOString())}`,
-        headers:['Date & time (IST)','Type','Mail','CNF code','CNF name','To','Sent via','Status','Error','By'],
-        rows: rows.map(r=>[fmtIST_(r.ts), r.mode==='Manual'?'Manual (click)':r.mode, r.source||'', r.cnf_code||'', r.cnf_name||'', r.to||'', String(r.sender||'').replace(/^EmailJS (?=Brevo)/,''), r.status||'', r.error||'', r.by||'']),
-        statusColIndex: 7});
+        headers:['Date & time (IST)','Type','Subject','Report','CNF code','CNF name','To','Sent via','Status','Error','By'],
+        rows: rows.map(r=>[fmtIST_(r.ts), r.mode==='Manual'?'Manual (click)':r.mode, r.subject||'—', r.source||'', r.cnf_code||'', r.cnf_name||'', r.to||'', String(r.sender||'').replace(/^EmailJS (?=Brevo)/,''), r.status||'', r.error||'', r.by||'']),
+        statusColIndex: 8});
       await saveOrDownloadRealXlsx(`email-report-${fmtD(todayISO())}`, wb);
     }catch(e){ showToast('Could not create the Excel — '+((e&&e.message)||'')); }
   });
