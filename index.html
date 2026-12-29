@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.193';
+const APP_VERSION = '2026-12-29.194';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7222,6 +7222,7 @@ function EmailDashboardScreen(){
       ${ed.confirm ? `<button class="btn btn-primary" id="edSendAll" ${ed.running?'disabled':''}>✔ Confirm — send ${nMails} e-mail${nMails===1?'':'s'} now</button><button class="btn btn-ghost" id="edCancel">Cancel</button>`
         : `<button class="btn btn-primary" id="edGo" ${ed.running||!keysOk||!nMails?'disabled':''}>🚀 Send to ${targets.length} CNF${targets.length===1?'':'s'} (${nMails} e-mail${nMails===1?'':'s'})</button>`}
       <span id="edProg" style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);">${escapeHtml(ed.prog||'')}</span>
+      ${!ed.running && (ed.log||[]).some(l=>l.status==='Failed') ? `<div style="flex-basis:100%;margin-top:4px;background:#fdecea;border:1px solid #f1b9b2;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#8a1f11;line-height:1.55;"><b>Why it failed</b><br>${(ed.log||[]).filter(l=>l.status==='Failed').slice(0,5).map(l=>`${escapeHtml(l.name||'')} ${l.code?'('+escapeHtml(l.code)+')':''}: <span style="font-family:var(--mono);font-size:11.5px;">${escapeHtml(l.msg||'unknown error')}</span>`).join('<br>')}</div>` : ''}
     </div>
   </div>
   ${edTrackCard_()}
@@ -7369,6 +7370,7 @@ async function edSendMail_(cfg, params){
       lastErr = new Error(`Account ${a.n}: ${(t||('HTTP '+r.status)).slice(0,160)}`);
       if(r.status===429 && attempt===0 && !/limit|quota|exceed|monthly/i.test(t)){ await new Promise(x=>setTimeout(x,1600)); continue; }   // only the 1-per-second rate limit: wait and retry
       if(edQuotaErr_(r.status, t)) break;                        // this account is used up — go to the next one
+      lastErr.message += ' [mail size ' + Math.round(JSON.stringify(params).length/1024) + ' KB — EmailJS free plan allows about 50 KB]';
       throw lastErr;                                              // a real problem with the mail itself (bad address, template…) — another account would fail too
     }
   }
