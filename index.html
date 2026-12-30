@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.240';
+const APP_VERSION = '2026-12-30.242';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4611,7 +4611,7 @@ function buildEmailPreview_(type){
   }
   if(type==='mon'){
     const nm = String(sampleCnf.name||'').replace(/^cnf\s+/i,'');
-    return {subject: val('cfgMonSubject') || MON_DEF_SUBJECT, bodyHtml: tplHtml_(val('cfgMonBody') || MON_DEF_BODY, Object.assign({CNF_NAME:nm, CNF_CODE:String(sampleCnf.code)}, monDayVars_())), note:'Sample CNF shown.'};
+    return {subject: String(val('cfgMonSubject') || MON_DEF_SUBJECT).replace(/\{CNF_CODE\}/g, String(sampleCnf.code)).replace(/\{CNF_NAME\}/g, nm), bodyHtml: tplHtml_(val('cfgMonBody') || MON_DEF_BODY, Object.assign({CNF_NAME:nm, CNF_CODE:String(sampleCnf.code)}, monDayVars_())), note:'Sample CNF shown.'};
   }
   if(type==='report'){
     const vars = {CNF_CODE: sampleCnf.code, CNF_NAME: sampleCnf.name, DATE: today, ITEM_COUNT: 24, AGEING_COUNT: 3};
@@ -4748,7 +4748,7 @@ function MessagingScreen(){
       <label>Send to</label>
       <div class="chip-row">
         <span class="chip ${targetAll?'on':''}" data-msgtarget="ALL">All CNFs</span>
-        ${state.masters.cnfs.filter(c=>c.status==='Active').map(c=>`<span class="chip ${state.composerTargetCnfs.includes(c.code)?'on':''}" data-msgtarget="${c.code}">${c.name} · ${c.code}</span>`).join('')}
+        ${state.masters.cnfs.filter(c=>c.status==='Active').map(c=>`<span class="chip ${state.composerTargetCnfs.includes(c.code)?'on':''}" data-msgtarget="${c.code}">${c.name} (${c.code})</span>`).join('')}
       </div>
     </div>
     <div class="fg" style="margin-bottom:12px;"><label>Subject</label><input id="msgSubject" placeholder="e.g. New ATTA Rate, Diwali Scheme"></div>
@@ -5539,7 +5539,7 @@ function AdminReportBuilder(){
     <div class="dgrp" style="margin-top:0;">CNFs</div>
     <div class="chip-row">
       <span class="chip ${selectedCnfs==='ALL'?'on':''}" data-rbcnf="ALL">All CNFs</span>
-      ${state.masters.cnfs.map(c=>`<span class="chip ${Array.isArray(selectedCnfs)&&selectedCnfs.includes(c.code)?'on':''}" data-rbcnf="${c.code}">${c.name} · ${c.code}</span>`).join('')}
+      ${state.masters.cnfs.map(c=>`<span class="chip ${Array.isArray(selectedCnfs)&&selectedCnfs.includes(c.code)?'on':''}" data-rbcnf="${c.code}">${c.name} (${c.code})</span>`).join('')}
     </div>
     <div class="dgrp">Categories</div>
     <div class="chip-row">
@@ -6371,7 +6371,7 @@ function MisFilters(){
     <div style="font-size:11.5px;color:var(--ink-soft);margin:-4px 0 8px;"><span style="color:var(--green);font-weight:700;">●</span> green dot and border = submitted in the last ${nDays} days</div>
     <div class="chip-row">
       <span class="chip ${selectedCnfs==='ALL'?'on':''}" data-cnfchip="ALL">All CNFs</span>
-      ${state.masters.cnfs.map(c=>{ const rc = recent.has(c.code); return `<span class="chip ${Array.isArray(selectedCnfs)&&selectedCnfs.includes(c.code)?'on':''}" data-cnfchip="${c.code}" style="${rc?'border-color:#2ecc71;box-shadow:inset 0 0 0 1px rgba(46,204,113,.4);font-weight:700;':''}" title="${rc?'Submitted in the last '+nDays+' days':'No submission in the last '+nDays+' days'}">${rc?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${c.name} · ${c.code}</span>`; }).join('')}
+      ${state.masters.cnfs.map(c=>{ const rc = recent.has(c.code); return `<span class="chip ${Array.isArray(selectedCnfs)&&selectedCnfs.includes(c.code)?'on':''}" data-cnfchip="${c.code}" style="${rc?'border-color:#2ecc71;box-shadow:inset 0 0 0 1px rgba(46,204,113,.4);font-weight:700;':''}" title="${rc?'Submitted in the last '+nDays+' days':'No submission in the last '+nDays+' days'}">${rc?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${c.name} (${c.code})</span>`; }).join('')}
     </div>
     <div class="filters">
       <div class="fg"><label>Category</label><select id="misCat"><option value="ALL">All</option>${state.masters.categories.map(c=>`<option ${state.misFilters.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
@@ -6793,7 +6793,7 @@ function MisMovement(){
   <div class="panel-card">
     <h4>Filters</h4>
     <div class="formgrid" style="grid-template-columns:repeat(3,1fr);">
-      <div class="fg"><label>CNF</label><select id="movCnfSel"><option value="ALL" ${f.cnf==='ALL'?'selected':''}>All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${f.cnf===c.code?'selected':''}>${c.name} · ${c.code}</option>`).join('')}</select></div>
+      <div class="fg"><label>CNF</label><select id="movCnfSel"><option value="ALL" ${f.cnf==='ALL'?'selected':''}>All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${f.cnf===c.code?'selected':''}>${c.name} (${c.code})</option>`).join('')}</select></div>
       <div class="fg"><label>From</label><input type="date" id="movFromDate" value="${f.fromDate}" max="${todayISO()}"></div>
       <div class="fg"><label>To</label><input type="date" id="movToDate" value="${f.toDate}" max="${todayISO()}"></div>
     </div>
@@ -6900,7 +6900,7 @@ function MisExport(){
     <div class="filters">
       <div class="fg"><label>From</label><input type="date" id="rngFrom" value="${exportRange().from}" max="${todayISO()}"></div>
       <div class="fg"><label>To</label><input type="date" id="rngTo" value="${exportRange().to}" max="${todayISO()}"></div>
-      <div class="fg"><label>CNF</label><select id="rngCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${exportRange().cnf===c.code?'selected':''}>${c.name} · ${c.code}</option>`).join('')}</select></div>
+      <div class="fg"><label>CNF</label><select id="rngCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${exportRange().cnf===c.code?'selected':''}>${c.name} (${c.code})</option>`).join('')}</select></div>
     </div>
     <button class="btn btn-primary" id="btnExportRange" style="margin-top:12px;">⬇ Export Date Range</button>
     <div id="rngProg" style="margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--wheat-dim);display:none;"></div>
@@ -6920,7 +6920,7 @@ function MisExport(){
       <div class="fg"><label>From</label><input type="date" id="cmpFrom" value="${compareRange().from}" max="${todayISO()}"></div>
       <div class="fg"><label>To</label><input type="date" id="cmpTo" value="${compareRange().to}" max="${todayISO()}"></div>` : `
       <div class="fg"><label>${compareRange().mode==='single'?'Date':'Period ends on'}</label><input type="date" id="cmpDate" value="${compareRange().date}" max="${todayISO()}"></div>`}
-      <div class="fg"><label>CNF</label><select id="cmpCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${compareRange().cnf===c.code?'selected':''}>${c.name} · ${c.code}</option>`).join('')}</select></div>
+      <div class="fg"><label>CNF</label><select id="cmpCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${compareRange().cnf===c.code?'selected':''}>${c.name} (${c.code})</option>`).join('')}</select></div>
       <div class="fg"><label>Compare against</label><select id="cmpBaseline">
         <option value="before" ${compareRange().baseline==='before'?'selected':''}>Last submission BEFORE the From date (recommended; if none, the one before it inside the period)</option>
         <option value="within" ${compareRange().baseline==='within'?'selected':''}>Only inside the period (nothing older than From date)</option>
@@ -6941,7 +6941,7 @@ function MisExport(){
       <div class="fg"><label>From</label><input type="date" id="scFrom" value="${scRange().from}" max="${todayISO()}"></div>
       <div class="fg"><label>To</label><input type="date" id="scTo" value="${scRange().to}" max="${todayISO()}"></div>
       <div class="fg"><label>Sales Coordinator</label><select id="scWho"><option value="ALL">All Sales Coordinators</option>${(state.masters.scUsers||[]).map(u=>`<option value="${escapeHtml(u.userId)}" ${scRange().who===u.userId?'selected':''}>${escapeHtml(u.name)} · ${escapeHtml(u.userId)}${u.status==='Active'?'':' (inactive)'}</option>`).join('')}</select></div>
-      <div class="fg"><label>CNF</label><select id="scCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${scRange().cnf===c.code?'selected':''}>${escapeHtml(c.name)} · ${c.code}</option>`).join('')}</select></div>
+      <div class="fg"><label>CNF</label><select id="scCnf"><option value="ALL">All CNFs</option>${state.masters.cnfs.map(c=>`<option value="${c.code}" ${scRange().cnf===c.code?'selected':''}>${escapeHtml(c.name)} (${c.code})</option>`).join('')}</select></div>
     </div>
     <button class="btn btn-primary" id="btnExportScAudit" style="margin-top:12px;">⬇ Download Sales Coordinator Audit Report</button>
     <div id="scProg" style="margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--wheat-dim);display:none;"></div>
@@ -7912,7 +7912,8 @@ function edTrackCard_(){
 // A CNF with a blank e-mail is treated as inactive and is never tried. To / Cc = exactly what is saved for the CNF.
 // (The same rule runs on the server Monday to Friday 10:00 IST — see supabase_monday_reminder.sql.)
 const MON_WINDOW_DAYS = 7;
-const MON_SUBJECT = 'Final Reminder: Pending Stock Submission – ₹10,000 Penalty';
+const MON_SUBJECT_OLD = 'Final Reminder: Pending Stock Submission – ₹10,000 Penalty';
+const MON_SUBJECT = 'Final Reminder | CNF {CNF_CODE} : Pending Stock Submission – ₹10,000 Penalty';
 const MON_APP_URL = 'https://ganeshstockiq.github.io/ganesh-stock-iq/';
 function istDate_(d){ return new Date(d).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}); }   // YYYY-MM-DD in IST
 function monRcptMode_(cfg){ return ((cfg||state.emailConfig||{}).monRecipients==='mapping') ? 'mapping' : 'cnf_only'; }
@@ -7942,7 +7943,25 @@ Your stock submission is still pending.
 Failure to submit by Tuesday will attract an **automatic penalty of ₹10,000**, processed on Wednesday. No further reminders will be issued.
 
 Please ensure compliance.`;
-const MON_DEF_BODY = `Your stock submission is still pending.
+const MON_DEF_BODY_V2 = `Your stock submission is still pending.
+
+{DEADLINE_LINE} Submit stock through the **[CNF Stock Audit Web App](${MON_APP_URL})** and ensure all MFD entries are accurate.
+
+{PENALTY_LINE}
+
+Please ensure compliance.`;
+const MON_DEF_BODY_V3 = `Dear {CNF_NAME} ({CNF_CODE}),
+
+Your stock submission is still pending.
+
+{DEADLINE_LINE} Submit stock through the **[CNF Stock Audit Web App](${MON_APP_URL})** and ensure all MFD entries are accurate.
+
+{PENALTY_LINE}
+
+Please ensure compliance.`;
+const MON_DEF_BODY = `{CNF_NAME} ({CNF_CODE}),
+
+Your stock submission is still pending.
 
 {DEADLINE_LINE} Submit stock through the **[CNF Stock Audit Web App](${MON_APP_URL})** and ensure all MFD entries are accurate.
 
@@ -7956,7 +7975,9 @@ function monDayVars_(){
   if(dow===2) return {DEADLINE_LINE:'**Today (Tuesday) is the final deadline.**', PENALTY_LINE:'Stock submission is mandatory under the stock reporting policy of the Company. If your stock is not submitted today, an **automatic penalty of ₹10,000** will be levied and processed tomorrow (Wednesday), in accordance with the policy.'};
   return {DEADLINE_LINE:'**The deadline has passed — submitting your stock today is mandatory.**', PENALTY_LINE:'As your stock has not been submitted within the deadline, an **automatic penalty of ₹10,000** will be levied in accordance with the stock reporting policy of the Company. Please submit your stock today without further delay.'};
 }
-function monTpl_(){ const c = state.emailConfig || {}; return {subject: String(c.monSubject||'').trim() || MON_DEF_SUBJECT, body: (()=>{ const b = String(c.monBody||'').trim(); return (!b || b===MON_DEF_BODY_OLD.trim()) ? MON_DEF_BODY : b; })()}; }
+// the subject carries this CNF's code: {CNF_CODE} / {CNF_NAME} are filled per CNF
+function monSubj_(c){ return String(monTpl_().subject).replace(/\{CNF_CODE\}/g, String(c&&c.code||'')).replace(/\{CNF_NAME\}/g, String(c&&c.name||'')); }
+function monTpl_(){ const c = state.emailConfig || {}; return {subject: (()=>{ const v = String(c.monSubject||'').trim(); return (!v || v===MON_SUBJECT_OLD) ? MON_DEF_SUBJECT : v; })(), body: (()=>{ const b = String(c.monBody||'').trim(); return (!b || b===MON_DEF_BODY_OLD.trim() || b===MON_DEF_BODY_V2.trim() || b===MON_DEF_BODY_V3.trim()) ? MON_DEF_BODY : b; })()}; }
 // plain text -> mail HTML: blank line = new paragraph, **bold**, [text](link), {FILL_INS}
 function tplHtml_(text, vars){
   let t = escapeHtml(String(text||'').replace(/\r/g,''));
@@ -8019,7 +8040,7 @@ async function monRun_(testTo){
     const el = document.getElementById('monProg'); if(el) el.textContent = `${i+1}/${list.length} · ${x.c.name}…`;
     try{
       const p = {to_email: testTo ? parseEmails_(testTo).join(',') : x.r.to.join(','), cc_email: testTo ? '' : x.r.cc.join(','),
-        subject: (testTo?'[TEST] ':'') + monTpl_().subject, html_body: monBodyHtml_(x.c),
+        subject: (testTo?'[TEST] ':'') + monSubj_(x.c), html_body: monBodyHtml_(x.c),
         from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || ED_ALWAYS_CC};
       for(let k=1;k<=3;k++){ p['attach'+k] = ''; p['attach'+k+'_name'] = ''; }
       entry.acc = await edSendLogged_(cfg, p, {mode: testTo?'Test':'Manual', source:'Monday Pending Stock Reminder', cnf_code:String(x.c.code), cnf_name:x.c.name}); entry.status = 'Sent';
@@ -8056,7 +8077,7 @@ function edPvPanel_(){
     <p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px;">Nothing is sent from here. ${escapeHtml(pv.note||'')}</p>
     ${(pv.rows||[]).length ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
       <label style="font-size:12px;font-weight:700;">CNF</label>
-      <select id="edPvSel" style="min-width:240px;max-width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--line);">${(pv.rows||[]).map(x=>`<option value="${escapeHtml(x.code)}"${cur&&x.code===cur.code?' selected':''}>${escapeHtml(x.name)} · ${escapeHtml(x.code)}</option>`).join('')}</select>
+      <select id="edPvSel" style="min-width:240px;max-width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--line);">${(pv.rows||[]).map(x=>`<option value="${escapeHtml(x.code)}"${cur&&x.code===cur.code?' selected':''}>${escapeHtml(x.name)} (${escapeHtml(x.code)})</option>`).join('')}</select>
       <span style="display:inline-flex;gap:6px;">${seg('desktop','🖥 Desktop')}${seg('mobile','📱 Mobile')}</span>
     </div>
     ${cur ? `<div style="font-size:12px;line-height:1.7;margin-bottom:6px;"><b>To:</b> ${escapeHtml(cur.to.join(', ')||'—')}<br><b>Cc:</b> ${escapeHtml(cur.cc.join(', ')||'—')}<br><b>Subject:</b> ${escapeHtml(pv.subject||'')}</div>` : ''}` : ''}
@@ -8071,7 +8092,7 @@ async function pvLoad_(code){
   pv.sel = String(code); const c = (pv.list||[]).find(x=>String(x.code)===pv.sel); if(!c){ render(); return; }
   pv.busy = true; render();
   try{
-    if(pv.kind==='mon'){ pv.subject = monTpl_().subject; pv.html = monBodyHtml_(c); }
+    if(pv.kind==='mon'){ pv.subject = monSubj_(c); pv.html = monBodyHtml_(c); }
     else{
       const b = await edBuild_(c, pv.g, pv.ctx), g = pv.g;
       pv.subject = mailSubject_(c, edSubjName_(g));
@@ -9343,7 +9364,7 @@ function EmailReportCard(){
       <span id="emlCnfCount" style="align-self:center;font-size:12px;color:var(--ink-soft);"></span>
     </div>
     <div id="emlCnfList" style="max-height:170px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:6px;padding:6px 8px;">
-      ${cnfs.map(c=>`<label style="${box}" data-n="${escapeHtml((c.name+' '+c.code).toLowerCase())}"><input type="checkbox" data-emlcnf="${escapeHtml(c.code)}" ${selCnf.has(c.code)?'checked':''}> ${recentCnfCodes_().includes(c.code)?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${escapeHtml(c.name)} · ${escapeHtml(c.code)}${isDemoCnf(c)?' <i>(demo)</i>':''}</label>`).join('')}
+      ${cnfs.map(c=>`<label style="${box}" data-n="${escapeHtml((c.name+' '+c.code).toLowerCase())}"><input type="checkbox" data-emlcnf="${escapeHtml(c.code)}" ${selCnf.has(c.code)?'checked':''}> ${recentCnfCodes_().includes(c.code)?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${escapeHtml(c.name)} (${escapeHtml(c.code)})${isDemoCnf(c)?' <i>(demo)</i>':''}</label>`).join('')}
     </div>
     <div style="font-weight:600;font-size:12.5px;margin-top:10px;">Choose columns <span style="font-weight:400;color:var(--ink-soft);">(all ${EML_COLS.length} export columns; ✓ = default; applies to the Batch-wise table)</span></div>
     <div id="emlColList" style="margin-top:2px;">
@@ -10895,7 +10916,7 @@ function CmpEmailCard_(){
       <span id="cmlCnfCount" style="align-self:center;font-size:12px;color:var(--ink-soft);"></span>
     </div>
     <div id="cmlCnfList" style="max-height:170px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:6px;padding:6px 8px;">
-      ${cnfs.map(c=>`<label style="${box}" data-n="${escapeHtml((c.name+' '+c.code).toLowerCase())}"><input type="checkbox" data-cmlcnf="${escapeHtml(c.code)}" ${selCnf.has(c.code)?'checked':''}> ${recentCnfCodes_().includes(c.code)?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${escapeHtml(c.name)} · ${escapeHtml(c.code)}</label>`).join('')}
+      ${cnfs.map(c=>`<label style="${box}" data-n="${escapeHtml((c.name+' '+c.code).toLowerCase())}"><input type="checkbox" data-cmlcnf="${escapeHtml(c.code)}" ${selCnf.has(c.code)?'checked':''}> ${recentCnfCodes_().includes(c.code)?'<span style="color:#2ecc71;font-weight:700;">●</span> ':''}${escapeHtml(c.name)} (${escapeHtml(c.code)})</label>`).join('')}
     </div>
     <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:10px;align-items:end;">
       <div class="fg"><label>Layout</label><select id="cmlLayout"><option value="side">Side-by-side (recommended)</option><option value="merged">Merged blocks (every MFD line)</option></select></div>
