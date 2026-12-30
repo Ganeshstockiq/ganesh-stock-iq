@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.242';
+const APP_VERSION = '2026-12-30.243';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -8222,14 +8222,14 @@ function buildMisExportRows(rows){
   return srtDecorateExport_(o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows), rows);
 }
 function buildMisExportRowsBase_(rows){
-  const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item)), hasBill_ = rows.some(r=>r.billingApplied);
+  const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item, r.sub)), hasBill_ = rows.some(r=>r.billingApplied);
   const headers = ['Stock Date','CNF Name','CNF Code','Product Code','Product Name','Category','Entered Qty','Entered UOM','KG','1 Bag = KG (fixed)','BAG Equiv','1 PC = KG (fixed)','PC Equiv','MFD','Stock Age (d)','Self-Life (d)','Remaining Shelf Life (d)','Ageing Status','Recommended Action','Safety Stock (kg)','Safety Status','Shortfall (kg)','SAP Qty (kg)','Variance Reason','Approved Order','Pending Order','Submission ID','Audit By'].concat(hasCorr_ ? ['MIS Correction Remark'] : []).concat(hasBill_ ? ['Submitted KG (by CNF)','Billed After Submission (kg)','Internal Invoice No.'] : []);
   const dataRows = rows.map(r=>{
     const bagEquiv = r.product.bagToKg ? bagEquivDisplay(r.item.kgQty, r.product) : '';
     const pcEquiv = r.product.pcToKg ? pcEquivDisplay(r.item.kgQty, r.product) : '';
     const safetyNorm = safetyNormFor(r.item,r.product);
     const shortfall = r.safetyStatus==='low' ? (safetyNorm - r.item.kgQty).toFixed(1) : r.safetyStatus==='ok' ? 'No Shortfall' : '';
-    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', tidyReason_(r.item.varianceReason), r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item); return c ? corrText_(c,false) : ''; })()] : []).concat(hasBill_ ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
+    return [fmtD(r.sub.date), r.cnf.name, r.cnf.code, r.product.code, r.product.name, r.product.category, r.item.qty, safeUomLabel(r.item.uom), r.item.kgQty.toFixed(2), r.product.bagToKg||'', bagEquiv, r.product.pcToKg||'', pcEquiv, fmtD(r.item.mfd), r.ageStatus.age??'', r.ageStatus.life??'', r.ageStatus.remaining??'', ageingStatusCell(r.ageStatus), recommendedAction(r.ageStatus.cls, r.safetyStatus==='low'), safetyNorm, safetyStatusLabel(r.safetyStatus), shortfall, r.item.sapQtyKg!=null?r.item.sapQtyKg.toFixed(2):'', tidyReason_(r.item.varianceReason), r.item.approvedOrder??'', r.item.pendingOrder??'', r.sub.id, auditByLabel(r.sub)].concat(hasCorr_ ? [(()=>{ const c = corrFor_(r.cnf.code, r.item, r.sub); return c ? corrText_(c,false) : ''; })()] : []).concat(hasBill_ ? [r.item.submittedKg!=null ? Number(r.item.submittedKg).toFixed(2) : r.item.kgQty.toFixed(2), r.item.billedKg!=null ? Number(r.item.billedKg).toFixed(2) : '0.00', r.item.billedInv||''] : []);
   });
   // Variance (kg) + Variance Type: one figure per CNF + product (on its first row), so a column total is right.
   const vi = headers.indexOf('Variance Reason');
@@ -9184,9 +9184,13 @@ function corrEditor_(){
 const corrIso_ = v => { const m = String(v||'').match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v||''); };
 function corrStamp_(c){ return `Edited by ${c.by} (${c.role||'MIS'}) on ${fmtDT(c.at)} IST`; }
 // Corrections that are still in effect for a row (the line still holds the corrected value).
-function corrFor_(cnfCode, item){
+// A correction only belongs to the submission it was made on: when the CNF has submitted AFTER the correction, the value in that
+// newer submission is the CNF's own entry, so no correction note is shown for it (even if the value happens to be the same).
+function corrFor_(cnfCode, item, sub){
   if(!item) return null;
-  const list = corrList_().filter(c=>String(c.cnfCode)===String(cnfCode) && String(c.productCode)===String(item.code));
+  const st = sub && sub.timestamp ? new Date(sub.timestamp).getTime() : NaN;
+  const list = corrList_().filter(c=>String(c.cnfCode)===String(cnfCode) && String(c.productCode)===String(item.code)
+    && !(isFinite(st) && isFinite(new Date(c.at).getTime()) && st > new Date(c.at).getTime()));
   return list.find(c=> c.field==='mfd' ? String(item.mfd||'')===corrIso_(c.newValue) : Number(item.qty)===Number(c.newValue)) || null;
 }
 function corrText_(c, withProduct){
@@ -9195,7 +9199,7 @@ function corrText_(c, withProduct){
 }
 function corrNotesFor_(rows){
   const seen = new Set(), out = [];
-  (rows||[]).forEach(r=>{ const c = corrFor_(r.cnf.code, r.item); if(c && !seen.has(c.id)){ seen.add(c.id); out.push(c); } });
+  (rows||[]).forEach(r=>{ const c = corrFor_(r.cnf.code, r.item, r.sub); if(c && !seen.has(c.id)){ seen.add(c.id); out.push(c); } });
   return out;
 }
 function CorrectionCard_(){
