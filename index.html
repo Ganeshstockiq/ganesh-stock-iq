@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.221';
+const APP_VERSION = '2026-12-30.222';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -11455,13 +11455,15 @@ function bindGlobal(){
       let ownChanged = 0, ownMsg = '';
       if(parsed.cnfMail.size){
         ownChanged = applyCnfMails_(parsed, mode);
-        if(ownChanged){ try{ await saveMasters(); ownMsg = `<br><b style="color:var(--green);">✓ ${ownChanged} CNF CNF(s): To list updated and saved in CNF Master.</b>`; }catch(e){ ownMsg = '<br><b style="color:var(--red);">CNF e-mails changed here but could not be saved — check connection and import again.</b>'; } }
+        if(ownChanged){ try{ await saveMasters(); ownMsg = `<br><b style="color:var(--green);">✓ ${ownChanged} CNF(s): To list updated and saved in CNF Master.</b>`; }catch(e){ ownMsg = '<br><b style="color:var(--red);">CNF e-mails changed here but could not be saved — check connection and import again.</b>'; } }
         else ownMsg = '<br>To lists in the file already match CNF Master — nothing to change.';
       }
-      showToast(`✓ ${r.cnfs} CNF(s) read — click Save Mappings`);
+      let saveMsg = '';
+      try{ await saveEmployeeMappingsToServer(state.employeeMappings); saveMsg = ' <b style="color:var(--green);">Saved to the server.</b>'; showToast(`✓ ${r.cnfs} CNF(s) imported and saved`); }
+      catch(e){ saveMsg = ' <b style="color:var(--red);">Could not save to the server — check the connection and use Save Mappings (top of this page).</b>'; showToast('Imported, but not saved — use Save Mappings'); }
       render();
       const m2 = document.getElementById('mapImpMsg');
-      if(m2) m2.innerHTML = `<b style="color:var(--green);">✓ ${r.cnfs} CNF(s) processed, ${r.added} e-mail line(s) ${mode==='add'?'added':'loaded'}.</b> Check the table above, then click <b>Save Mappings</b>.`+ownMsg
+      if(m2) m2.innerHTML = `<b style="color:var(--green);">✓ ${r.cnfs} CNF(s) processed, ${r.added} Cc e-mail line(s) ${mode==='add'?'added':'loaded'}.</b>`+saveMsg+ownMsg
         + (parsed.unknown.length?`<br>Skipped — unknown CNF code: ${escapeHtml([...new Set(parsed.unknown)].join(', '))}`:'')
         + (parsed.badMail.length?`<br>Ignored — not a valid e-mail: ${escapeHtml(parsed.badMail.slice(0,12).join(', '))}${parsed.badMail.length>12?' …':''}`:'');
     }catch(e){ if(msg) msg.innerHTML = '<span style="color:var(--red);">'+escapeHtml(e.message||'Could not read this file')+'</span>'; }
