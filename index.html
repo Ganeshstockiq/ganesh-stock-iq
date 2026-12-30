@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-29.216';
+const APP_VERSION = '2026-12-30.218';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7200,7 +7200,19 @@ function edRecentTodo_(){ return edRecentCodes_().filter(c=>!(state.edSkipSent!=
 // Registry of what was already mailed: CNF + the submission it was based on + which reports → never auto-ticked again for the same report.
 function edSentKey_(code){ const ed = edState_(), sub = latestSubmissionFor(code); return String(code)+'|'+(sub?sub.date:'')+'|'+['body','cmp','var'].filter(k=>ed.types[k]).join('+')+(ed.combine?'c':'s'); }
 function edSentReg_(){ let r = null; try{ r = lsGet('edSent'); }catch(e){} return (r && typeof r==='object') ? r : {}; }
-function edSentAt_(code){ return edSentReg_()[edSentKey_(code)] || ''; }
+// Also read the central e-mail report (all MIS/Admin browsers): a Sent, non-test Email Dashboard mail for this CNF after its latest stock submission,
+// for every report that is ticked now → "already sent", whoever sent it and from whichever computer.
+function edSentServer_(code){
+  const rows = state.mailRep && state.mailRep.rows; if(!rows || !rows.length) return '';
+  const sub = latestSubmissionFor(code); if(!sub) return '';
+  const subTs = new Date(sub.timestamp || sub.date).getTime(); if(!subTs) return '';
+  const ed = edState_(), LAB = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report'};
+  const want = ['body','cmp','var'].filter(k=>ed.types[k]).map(k=>LAB[k]); if(!want.length) return '';
+  const mine = rows.filter(r=>String(r.cnf_code)===String(code) && r.status==='Sent' && r.mode!=='Test' && /^Email Dashboard/.test(r.source||'') && new Date(r.ts).getTime() >= subTs);
+  if(!want.every(l=>mine.some(r=>String(r.source).indexOf(l)>=0))) return '';
+  return fmtIST_(mine.map(r=>r.ts).sort().slice(-1)[0]);
+}
+function edSentAt_(code){ return edSentReg_()[edSentKey_(code)] || edSentServer_(code) || ''; }
 function edMarkSent_(code){
   const r = edSentReg_(); r[edSentKey_(code)] = istStamp_();
   const ks = Object.keys(r); if(ks.length>800) ks.slice(0, ks.length-800).forEach(k=>delete r[k]);
@@ -7247,6 +7259,7 @@ function edOrdersCard_(){
 }
 function EmailDashboardScreen(){
   const ed = edState_(), cfg = edCfg_();
+  try{ mailEnsure_(); }catch(e){}                      // load the central e-mail report so 'already sent' is known on every computer
   const keysOk = edKeysOk_(cfg);
   const eff = effectiveCompareRange(compareRange());
   const cnfs = edCnfs_();
@@ -9722,11 +9735,15 @@ function varMissingByCat_(recs, cnfCode){
   return {tot, entries:Object.entries(cats).filter(x=>x[1]>=0.05).sort((a,b)=>b[1]-a[1])};
 }
 // Category | kg list for the email boxes: name on the left, kg on the right, fine white dividers — all categories, never cut off
-function emailCatTable_(entries, F, kgFmt, ink, size, title){
+function emailCatTable_(entries, F, kgFmt, ink, size, title, stack){
   const E = excelEsc_, fs = size||12;
+  if(stack){            // narrow boxes (4-5 side by side, phone screens): name on one line, kg right below it — nothing can run into the next box
+    return (title ? `<div style="padding:0 0 4px 0;font-size:${fs+1}px;font-weight:bold;color:${ink||'#14212e'};${F}">${title}</div>` : '')
+      + entries.map(([c,v],i)=>`<div style="padding:3px 0;${i?'border-top:1px solid #ffffff;':''}color:${ink||'#14212e'};${F}word-wrap:break-word;word-break:break-word;"><span style="font-size:${fs-1}px;">${E(c)}</span><br><b style="font-size:${fs+1}px;">${kgFmt(v)}&nbsp;kg</b></div>`).join('');
+  }
   return `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
     + (title ? `<tr><td colspan="2" style="padding:0 0 4px 0;font-size:${fs+1}px;font-weight:bold;color:${ink||'#14212e'};${F}">${title}</td></tr>` : '')
-    + entries.map(([c,v],i)=>`<tr><td valign="top" style="padding:3px 0;${i?'border-top:1px solid #ffffff;':''}font-size:${fs}px;color:${ink||'#14212e'};${F}">${E(c)}</td><td valign="top" align="right" style="padding:3px 0 3px 10px;${i?'border-top:1px solid #ffffff;':''}font-size:${fs}px;font-weight:bold;text-align:right;white-space:nowrap;color:${ink||'#14212e'};${F}">${kgFmt(v)} kg</td></tr>`).join('')
+    + entries.map(([c,v],i)=>`<tr class="ecr"><td class="ecn" valign="top" style="padding:3px 0;${i?'border-top:1px solid #ffffff;':''}font-size:${fs}px;color:${ink||'#14212e'};word-wrap:break-word;${F}">${E(c)}</td><td class="eck" valign="top" align="right" style="padding:3px 0 3px 10px;${i?'border-top:1px solid #ffffff;':''}font-size:${fs}px;font-weight:bold;text-align:right;white-space:nowrap;color:${ink||'#14212e'};${F}">${kgFmt(v)} kg</td></tr>`).join('')
     + `</table>`;
 }
 function varianceCnfHtml_(recs, E, F){
@@ -9947,7 +9964,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     h += `</table>` + varianceCnfHtml_(varAll_.filter(o=>o.cnf.code===g.cnf.code), E, F) + `<div style="height:14px;line-height:14px;font-size:8px;">&nbsp;</div>`;
   });
   if(!shownGroups.length) h += `<div style="padding:8px;font-size:12px;color:#52606d;">No lines match the selected Ageing Statuses.</div>`;
-  return h + `</div>`;
+  return '<style>@media only screen and (max-width:640px){.ecr,.ecn,.eck{display:block !important;width:100% !important;text-align:left !important;padding-left:0 !important;padding-right:0 !important;}.eck{padding-top:0 !important;}}</style>' + h + `</div>`;
 }
 /* ---------------- Email Body Report — MFD Comparison (paste-ready) ---------------- */
 function dmyText_(t){ return String(t==null?'':t).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3-$2-$1'); }
