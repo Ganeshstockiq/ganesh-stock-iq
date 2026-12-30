@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.219';
+const APP_VERSION = '2026-12-30.221';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -4394,15 +4394,14 @@ function EmployeeMappingScreen(){
   </div>
   <div class="panel-card">
     <h4>Import CC List — CNF-wise (Excel / CSV)</h4>
-    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">One row per CNF, all CC e-mails in one cell separated by commas. The same e-mail can be written against any number of CNFs — that person is CC'd on every one of those CNFs' mails.</p>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin-top:0;line-height:1.6;">One row per CNF: <b>CNF Code · CNF Name · TO · CC</b>. Write the e-mails of each cell separated by commas — mail goes <b>exactly</b> to the addresses written in TO and CC, nothing is added by the app. The same e-mail can be written against any number of CNFs. A blank cell leaves that CNF as it is.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
       <button class="btn btn-ghost btn-sm" id="btnMapDl">⬇ Download CNF-wise sheet</button>
       <label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;">⬆ Choose file<input type="file" id="mapFile" accept=".xlsx,.xls,.csv" style="display:none;"></label>
     </div>
     <div style="margin-top:10px;display:grid;gap:6px;">
-      ${[['update','Update','CNFs in the file get exactly the e-mails written in the file. CNFs not in the file, and blank cells, stay as they are.'],['add','Add only','Keep everything already saved; just add the new e-mails from the file.'],['replace','Replace all','Delete every existing mapping first, then load the file.']].map(([v,t,d],i)=>`<label style="display:flex;gap:9px;align-items:flex-start;font-size:12.5px;cursor:pointer;"><input type="radio" name="mapImpMode" value="${v}" ${i===0?'checked':''} style="margin-top:3px;"><span><b>${t}</b> — <span style="color:var(--ink-soft);">${d}</span></span></label>`).join('')}
+      ${[['update','Update','CNFs in the file get exactly the TO and CC written in the file. CNFs not in the file, and blank cells, stay as they are.'],['add','Add only','Keep everything already saved; just add the new e-mails from the file.'],['replace','Replace all','Delete every existing mapping first, then load the file.']].map(([v,t,d],i)=>`<label style="display:flex;gap:9px;align-items:flex-start;font-size:12.5px;cursor:pointer;"><input type="radio" name="mapImpMode" value="${v}" ${i===0?'checked':''} style="margin-top:3px;"><span><b>${t}</b> — <span style="color:var(--ink-soft);">${d}</span></span></label>`).join('')}
     </div>
-    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-top:10px;cursor:pointer;"><input type="checkbox" id="mapImpOwn" checked style="margin-top:3px;"><span><b>Also update each CNF's own e-mail (To)</b> from the "CNF E-mail (To)" column — saved straight into CNF Master. A blank cell leaves the e-mail as it is.</span></label>
     <div id="mapImpMsg" style="margin-top:10px;font-size:12px;color:var(--ink-soft);line-height:1.6;"></div>
   </div>
   <div class="panel-card">
@@ -4452,13 +4451,13 @@ function EmailConfigScreen(){
       <div class="fg"><label>Sender Name <span style="font-weight:400;color:var(--ink-soft);">— fixed</span></label><input type="text" id="cfgSenderName" value="${E(ED_SENDER_NAME)}" readonly style="opacity:.85;cursor:not-allowed;"></div>
       <div class="fg"><label>Reply-To</label><input type="email" id="cfgReplyTo" value="${E(cfg.replyTo)}" placeholder="mis.support@ganeshconsumer.com"></div>
     </div>
-    <div class="formgrid" style="grid-template-columns:1fr;gap:10px;margin-top:10px;"><div class="fg"><label>Default CC List <span style="font-weight:400;color:var(--ink-soft);">— copied on every automatic mail, comma-separated</span></label><input type="text" id="cfgDefaultCc" value="${E(cfg.defaultCc)}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
+    <div class="formgrid" style="grid-template-columns:1fr;gap:10px;margin-top:10px;"><div class="fg"><label>Default CC List <span style="font-weight:400;color:var(--ink-soft);">— no longer used for CNF mails: each CNF's CC comes from the import file</span></label><input type="text" id="cfgDefaultCc" value="${E(cfg.defaultCc)}" placeholder="manager@ganeshconsumer.com, ops@ganeshconsumer.com"></div>
     <div class="fg"><label>Mail secret token <span style="font-weight:400;color:var(--ink-soft);">— same value as MAIL_TOKEN (turns on download tracking and the backup sender)</span></label>${TOK_UNLOCKED_
       ? `<input type="text" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" placeholder="Paste the MAIL_TOKEN value"><div style="font-size:11.5px;color:#1e8449;margin-top:4px;">🔓 Unlocked for this session — <a href="#" id="tokRelock" style="color:inherit;">lock again</a></div>`
       : `<input type="password" id="cfgMailToken" value="${E(cfg.brevoToken||cfg.trackToken)}" readonly data-toklock style="cursor:pointer;letter-spacing:2px;" placeholder="Not set — click to unlock">
          <div id="tokAsk" style="display:none;margin-top:6px;gap:8px;align-items:center;flex-wrap:wrap;"><input type="password" id="tokPass" placeholder="Passcode" autocomplete="off" style="width:180px;"> <button class="btn btn-dark btn-sm" id="tokGo" type="button">Unlock</button> <span id="tokMsg" style="font-size:12px;color:var(--red);"></span></div>
          <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">🔒 Locked — the saved token is used automatically. Click the box to change it.</div>`}</div></div>
-    <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">Every automatic mail also copies <b>${ED_ALWAYS_CC}</b> and carries the standard header note and footer.</p>
+    <p style="color:var(--ink-soft);font-size:11.5px;margin:8px 0 0;">Every automatic mail carries the standard header note and footer. Who receives it (To / Cc) comes from the CNF-wise import file.</p>
   </div>
 
   <div class="panel-card">
@@ -7087,56 +7086,56 @@ function parseMappingPaste_(text, cnfs){
   return {rows: out, bad};
 }
 // ---- CNF-wise CC import / export (one row per CNF, e-mails comma-separated) ----
-function mapEmailsOf_(code){ const seen=new Set(), out=[]; (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(code)).forEach(m=>parseEmails_(m.employeeEmail).forEach(e=>{ if(edNotNever_(e) && !seen.has(e)){ seen.add(e); out.push(e); } })); return out; }
+const MAP_CC_ = '[CC]';          // an employeeMappings row with this name is a per-CNF Cc entry (not a To recipient)
+const isCcRow_ = m => String((m&&m.employeeName)||'').trim() === MAP_CC_;
+function mapEmailsOf_(code){ const seen=new Set(), out=[]; (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(code) && !isCcRow_(m)).forEach(m=>parseEmails_(m.employeeEmail).forEach(e=>{ if(edNotNever_(e) && !seen.has(e)){ seen.add(e); out.push(e); } })); return out; }
+function ccEmailsOf_(code){ const seen=new Set(), out=[]; (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(code) && isCcRow_(m)).forEach(m=>parseEmails_(m.employeeEmail).forEach(e=>{ if(edNotNever_(e) && !seen.has(e)){ seen.add(e); out.push(e); } })); return out; }
 function parseMapSheet_(raw, cnfs){
-  let hi = -1, cC = -1, cE = -1, cM = -1;
+  let hi = -1, cC = -1, cT = -1, cX = -1, cMp = -1;
   for(let i=0;i<Math.min(raw.length,15);i++){
     const hn = (raw[i]||[]).map(h=>String(h||'').trim().toLowerCase());
     const c = hn.findIndex(h=>h==='cnf code' || h==='code' || h==='cnf');
-    const e = hn.findIndex(h=>/^cc\b/.test(h) || /^(mapped|employee)/.test(h) || h==='emails' || h==='e-mails');
-    if(c>-1 && e>-1){ hi = i; cC = c; cE = e; cM = hn.findIndex(h=>/^cnf e-?mail/.test(h)); break; }
+    const t = hn.findIndex(h=>/^to\b/.test(h) || /^cnf e-?mail/.test(h));
+    const x = hn.findIndex(h=>/^cc\b/.test(h));
+    const mp = hn.findIndex(h=>/^(mapped|employee)/.test(h));          // older sheets: employees in their own column — they are To recipients too
+    if(c>-1 && (t>-1 || x>-1)){ hi = i; cC = c; cT = t; cX = x; cMp = mp; break; }
   }
-  if(hi<0) throw new Error('Columns not found — the file needs "CNF Code" and "CC E-mails" columns (use the downloaded sheet).');
+  if(hi<0) throw new Error('Columns not found — the file needs "CNF Code", "TO" and "CC" columns (use the downloaded sheet).');
   const valid = new Map((cnfs||[]).map(c=>[String(c.code).trim().toLowerCase(), String(c.code)]));
-  const rows = new Map(), unknown = [], badMail = [], cnfMail = new Map();
+  const rows = new Map(), unknown = [], badMail = [], cnfMail = new Map(), ccRows = new Map();
+  const bad = (code, cell)=>String(cell).split(/[,;\s|]+/).filter(t=>t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.replace(/[.)]+$/,''))).forEach(t=>badMail.push(code+': '+t));
   raw.slice(hi+1).forEach(r=>{
     const codeRaw = String(r[cC]==null?'':r[cC]).trim(); if(!codeRaw) return;
     const code = valid.get(codeRaw.toLowerCase());
-    const cell = String(r[cE]==null?'':r[cE]);
     if(!code){ unknown.push(codeRaw); return; }
-    // Mapped employees = the 2nd e-mail column, without Cc-only people (Default CC / mis.support) and without ED_NEVER.
-    const skipMap = new Set(edDefaultCcList_().concat([ED_ALWAYS_CC]).map(x=>x.toLowerCase()));
-    const emails = parseEmails_(cell).filter(e=>edNotNever_(e) && !skipMap.has(e.toLowerCase()));
-    // The CNF's OWN address = the To column minus every mapped employee (a To cell that also lists employees must not turn them into the CNF's address). Blank = leave as is.
-    if(cM>-1){ const mset = new Set(parseEmails_(cell).map(x=>x.toLowerCase())); const own = parseEmails_(String(r[cM]==null?'':r[cM])).filter(e=>edNotNever_(e) && !mset.has(e.toLowerCase())); if(own.length) cnfMail.set(code, own.join(', ')); }
-    cell.split(/[,;\s|]+/).filter(t=>t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.replace(/[.)]+$/,''))).forEach(t=>badMail.push(code+': '+t));
-    rows.set(code, (rows.get(code)||[]).concat(emails));
+    const cell = k=>String(k>-1 && r[k]!=null ? r[k] : '');
+    if(cT>-1 || cMp>-1){ const to = parseEmails_(cell(cT)+','+cell(cMp)).filter(edNotNever_); bad(code, cell(cT)); if(to.length) cnfMail.set(code, [...new Set(to)].join(', ')); }
+    if(cX>-1){ const cc = parseEmails_(cell(cX)).filter(edNotNever_); bad(code, cell(cX)); if(cc.length) ccRows.set(code, [...new Set(cc)]); }
   });
-  return {rows, unknown, badMail, cnfMail};
+  return {rows, unknown, badMail, cnfMail, ccRows};
 }
-function applyCnfMails_(parsed){
+function applyCnfMails_(parsed, mode){
   let changed = 0;
-  parsed.cnfMail.forEach((mail, code)=>{ const c = (state.masters.cnfs||[]).find(x=>String(x.code)===String(code)); if(c && String(c.email||'').trim().toLowerCase() !== mail.toLowerCase()){ c.email = mail; changed++; } });
+  parsed.cnfMail.forEach((mail, code)=>{
+    const c = (state.masters.cnfs||[]).find(x=>String(x.code)===String(code)); if(!c) return;
+    const next = mode==='add' ? [...new Set(parseEmails_(c.email).concat(parseEmails_(mail)))].join(', ') : mail;
+    if(String(c.email||'').trim().toLowerCase() !== next.toLowerCase()){ c.email = next; changed++; }
+  });
   return changed;
 }
 function applyMapImport_(parsed, mode){
-  const list0 = (state.employeeMappings||[]).slice(), nameOf = {};
-  list0.forEach(m=>{ const es = parseEmails_(m.employeeEmail); if(es.length===1 && m.employeeName) nameOf[String(m.cnfCode)+'|'+es[0]] = m.employeeName; });
-  let list = mode==='replace' ? [] : list0;
-  let cnfs = 0, added = 0;
-  parsed.rows.forEach((emails, code)=>{
-    emails = [...new Set(emails)]; if(!emails.length) return;          // an empty cell never clears a CNF
-    cnfs++;
-    if(mode==='add'){
-      const have = new Set(mapEmailsOf_(code));
-      emails.filter(e=>!have.has(e)).forEach(e=>{ list.push({cnfCode:code, employeeName:nameOf[code+'|'+e]||'', employeeEmail:e}); added++; });
-    }else{
-      list = list.filter(m=>String(m.cnfCode)!==code);
-      emails.forEach(e=>{ list.push({cnfCode:code, employeeName:nameOf[code+'|'+e]||'', employeeEmail:e}); added++; });
-    }
+  let list = mode==='replace' ? [] : (state.employeeMappings||[]).slice();
+  const touched = new Set();
+  // To: the To cell now holds everyone (CNF + people), so the older separate "employee" rows of that CNF are dropped (otherwise they would be duplicates)
+  parsed.cnfMail.forEach((mail, code)=>{ touched.add(code); if(mode!=='add') list = list.filter(m=>!(String(m.cnfCode)===code && !isCcRow_(m))); });
+  parsed.ccRows.forEach((emails, code)=>{
+    touched.add(code);
+    const have = new Set(list.filter(m=>String(m.cnfCode)===code && isCcRow_(m)).flatMap(m=>parseEmails_(m.employeeEmail)));
+    if(mode!=='add'){ list = list.filter(m=>!(String(m.cnfCode)===code && isCcRow_(m))); have.clear(); }
+    emails.filter(e=>!have.has(e)).forEach(e=>list.push({cnfCode:code, employeeName:MAP_CC_, employeeEmail:e}));
   });
   state.employeeMappings = list;
-  return {cnfs, added};
+  return {cnfs: touched.size, added: [...parsed.ccRows.values()].reduce((n,a)=>n+a.length,0)};
 }
 function routeSummary_(log){
   const c = {}; log.filter(l=>l.status==='Sent').forEach(l=>{ const k = typeof l.acc==='number' ? 'EmailJS' : String(l.acc||''); if(k) c[k] = (c[k]||0)+1; });
@@ -7187,11 +7186,11 @@ function edCnfs_(){
   return (state.masters.cnfs||[]).filter(c=>c.status==='Active' && !isDemoCnf(c)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
 }
 function edRecipients_(cnf){
-  // To = the CNF + its mapped employees (they are responsible for the answer).  Cc = only the Default CC List (Abhishek) + mis.support.  ED_NEVER is nowhere.
+  // To = this CNF's To list (CNF Master e-mail cell — the CNF and its responsible people).  Cc = this CNF's Cc list.  Exactly what is written, nothing added.
+  // (Employee-mapping rows saved before this version still go in To.)  ED_NEVER is nowhere.
   const cnfTo = parseEmails_(cnf.email).filter(edNotNever_);
-  const mapped = (state.employeeMappings||[]).filter(m=>String(m.cnfCode)===String(cnf.code)).flatMap(m=>parseEmails_(m.employeeEmail)).filter(edNotNever_);
-  const cc = [], inCc = new Set();
-  edDefaultCcList_().concat([ED_ALWAYS_CC]).forEach(e=>{ if(!inCc.has(e)){ inCc.add(e); cc.push(e); } });
+  const mapped = mapEmailsOf_(cnf.code);
+  const cc = ccEmailsOf_(cnf.code), inCc = new Set(cc);
   const to = [], seen = new Set();
   cnfTo.concat(mapped).forEach(e=>{ if(!seen.has(e) && !inCc.has(e)){ seen.add(e); to.push(e); } });
   return {to: cnfTo.length ? to : [], cc, nMapped: new Set(mapped).size, cnfTo};
@@ -7293,7 +7292,7 @@ function EmailDashboardScreen(){
   ${edOrdersCard_()}
   <div class="panel-card">
     <h4>Email Dashboard — CNF-wise Reports</h4>
-    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> = the CNF's e-mail (CNF Master) + its mapped employees (Admin → Employee Mapping) — they are responsible for the answer, <b>Cc</b> = only the Default CC List (Admin → Email Configuration) + mis.support. Each mail carries that CNF's report in the body and as an Excel attachment.</p>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">One click sends every selected CNF/CFA its own e-mail: <b>To</b> and <b>Cc</b> = exactly the addresses saved for that CNF (Admin → Employee Mapping → CNF-wise import file). Each mail carries that CNF's report in the body and as an Excel attachment.</p>
     ${keysOk ? '' : `<div style="background:#fdecea;color:#8a1f11;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px;">⚠ Mail sender is not set up yet. Add the Brevo token (or EmailJS keys) in <b>Admin → Email Configuration → Dashboard E-mail Sender</b>, then come back.</div>`}
     <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Sender: <b>${escapeHtml(cfg.senderEmail || 'mis.support@ganeshconsumer.com')}</b> · via <b>${edVia_()==='brevo'?'Brevo':'EmailJS'}</b> · Default manager Cc: <b>${escapeHtml(cfg.defaultCc || 'none set')}</b></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -7833,7 +7832,7 @@ function edTrackCard_(){
 
 /* ---------------- Monday pending-stock reminder ---------------- */
 // Who gets it: every Active CNF that has an e-mail in CNF Master and has NOT submitted stock in the last 7 days (today included).
-// A CNF with a blank e-mail is treated as inactive and is never tried. To = CNF + mapped employees. Cc = Default CC List + mis.support only.
+// A CNF with a blank e-mail is treated as inactive and is never tried. To / Cc = exactly what is saved for the CNF.
 // (The same rule runs on the server every Monday 10:00 IST — see supabase_monday_reminder.sql.)
 const MON_WINDOW_DAYS = 7;
 const MON_SUBJECT = 'Final Reminder: Pending Stock Submission – ₹10,000 Penalty';
@@ -7880,7 +7879,7 @@ function monCard_(){
   return `<div class="panel-card">
     <h4>Monday Reminder — Pending Stock Submission</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">Subject: <b>${escapeHtml(monTpl_().subject)}</b> <span style="font-size:11.5px;">(edit the wording in Admin → Email Configuration)</span><br>
-    Goes to every CNF that has <b>not submitted stock in the last ${MON_WINDOW_DAYS} days</b>. <b>To</b> = CNF e-mail + mapped employees · <b>Cc</b> = Default CC List + ${ED_ALWAYS_CC} · the standard footer is added.
+    Goes to every CNF that has <b>not submitted stock in the last ${MON_WINDOW_DAYS} days</b>. <b>To</b> and <b>Cc</b> = exactly what is saved for each CNF (CNF-wise import file) · the standard footer is added.
     A CNF with a <b>blank e-mail is treated as inactive</b> and is skipped.<br>
     <b>Automatic:</b> the server sends this every <b>Monday at 10:00 AM IST</b> (one-time setup: <code>supabase_monday_reminder.sql</code>). The button below is for sending it manually (for example a test or a missed Monday).</p>
     ${(state.emailConfig||{}).monEnabled==='false' ? '<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:10px;">⏸ The automatic Monday mail is switched <b>OFF</b> (Admin → Email Configuration). You can still send it manually below.</div>' : ''}
@@ -11432,10 +11431,10 @@ function bindGlobal(){
     try{
       const wb = new ExcelJS.Workbook(); wb.creator = 'CFA Stock Audit';
       const ws = wb.addWorksheet('CNF-wise CC');
-      ws.addRow(['CNF Code','CNF Name','CNF E-mail (To)','Mapped Employees (To) — comma separated']);
+      ws.addRow(['CNF Code','CNF Name','TO','CC']);
       const hr = ws.getRow(1); hr.font = {bold:true, color:{argb:'FFFFFFFF'}}; hr.eachCell(c=>{ c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F3A5F'}}; });
-      (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).forEach(c=>{ const mp = mapEmailsOf_(c.code), mset = new Set(mp); const own = parseEmails_(c.email).filter(e=>edNotNever_(e) && !mset.has(e)); ws.addRow([String(c.code), c.name, own.join(', '), mp.join(', ')]); });
-      ws.columns = [{width:12},{width:36},{width:34},{width:80}];
+      (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c)).forEach(c=>{ const to = [...new Set(parseEmails_(c.email).concat(mapEmailsOf_(c.code)))].filter(edNotNever_); ws.addRow([String(c.code), c.name, to.join(', '), ccEmailsOf_(c.code).join(', ')]); });
+      ws.columns = [{width:12},{width:36},{width:90},{width:70}];
       ws.getColumn(1).numFmt = '@';
       ws.views = [{state:'frozen', ySplit:1}];
       await saveOrDownloadRealXlsx('cnf-wise-cc-list-'+fmtD(todayISO()), wb);
@@ -11454,10 +11453,10 @@ function bindGlobal(){
       if(mode==='replace' && !confirm('Replace ALL existing mappings with the contents of this file?')){ mapFile.value=''; return; }
       const r = applyMapImport_(parsed, mode);
       let ownChanged = 0, ownMsg = '';
-      if(parsed.cnfMail.size && (document.getElementById('mapImpOwn')||{checked:true}).checked){
-        ownChanged = applyCnfMails_(parsed);
-        if(ownChanged){ try{ await saveMasters(); ownMsg = `<br><b style="color:var(--green);">✓ ${ownChanged} CNF e-mail(s) (To) updated and saved in CNF Master.</b>`; }catch(e){ ownMsg = '<br><b style="color:var(--red);">CNF e-mails changed here but could not be saved — check connection and import again.</b>'; } }
-        else ownMsg = '<br>CNF e-mails (To) in the file already match CNF Master — nothing to change.';
+      if(parsed.cnfMail.size){
+        ownChanged = applyCnfMails_(parsed, mode);
+        if(ownChanged){ try{ await saveMasters(); ownMsg = `<br><b style="color:var(--green);">✓ ${ownChanged} CNF CNF(s): To list updated and saved in CNF Master.</b>`; }catch(e){ ownMsg = '<br><b style="color:var(--red);">CNF e-mails changed here but could not be saved — check connection and import again.</b>'; } }
+        else ownMsg = '<br>To lists in the file already match CNF Master — nothing to change.';
       }
       showToast(`✓ ${r.cnfs} CNF(s) read — click Save Mappings`);
       render();
