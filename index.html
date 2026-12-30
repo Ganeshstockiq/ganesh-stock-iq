@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.225';
+const APP_VERSION = '2026-12-30.240';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -2529,7 +2529,17 @@ const EXCL_SEED_ = [{code:'609724',name:'NON WOVEN BAGS'},{code:'608080',name:'P
   EXCL_SEED_.forEach(x=>{ if(!USER_EXCL_.some(e=>e.cnf==='ALL' && String(e.code).trim()===x.code)) USER_EXCL_.push({code:x.code, name:x.name, cnf:'ALL', at:'29-12-2026'}); });
   localStorage.setItem(USER_EXCL_KEY_, JSON.stringify(USER_EXCL_)); localStorage.setItem('gsi_user_excl_seed1','1');
 }catch(e){} })();
-function userExclSet_(){ if(!USER_EXCL_SET_) USER_EXCL_SET_ = new Set(USER_EXCL_.map(x=>String(x.cnf)+'|'+String(x.code).trim())); return USER_EXCL_SET_; }
+// A TEMPORARY exclusion (one CNF + product, e.g. the CNF submitted stock that is not physically there) lifts itself as soon as that CNF
+// submits newer stock than the one it was set against. Permanent exclusions stay until "Include" is ticked.
+function newestSubTs_(cnf){ let t = 0; (state.submissions||[]).forEach(s=>{ if(String(s.cnfCode)===String(cnf)){ const v = new Date(s.timestamp).getTime(); if(v>t) t = v; } }); return t; }
+function exclExpired_(x){ return !!(x.temp && x.cnf!=='ALL' && x.subTs && newestSubTs_(x.cnf) > x.subTs); }
+function userExclSet_(){
+  if(!USER_EXCL_SET_){
+    if((state.submissions||[]).length && USER_EXCL_.some(exclExpired_)){ USER_EXCL_ = USER_EXCL_.filter(x=>!exclExpired_(x)); try{ localStorage.setItem(USER_EXCL_KEY_, JSON.stringify(USER_EXCL_)); }catch(e){} }
+    USER_EXCL_SET_ = new Set(USER_EXCL_.map(x=>String(x.cnf)+'|'+String(x.code).trim()));
+  }
+  return USER_EXCL_SET_;
+}
 function isUserExcluded_(cnfCode, code){ const m = userExclSet_(); if(!m.size) return false; const c = String(code).trim(); return m.has('ALL|'+c) || m.has(String(cnfCode)+'|'+c); }
 function saveUserExcl_(){ USER_EXCL_SET_ = null; try{ localStorage.setItem(USER_EXCL_KEY_, JSON.stringify(USER_EXCL_)); }catch(e){} }
 function rptItems_(sub){ return ((sub&&sub.items)||[]).filter(it=>!EXCLUDED_REPORT_PRODUCTS_.has(String(it.code).trim()) && !isUserExcluded_(sub.cnfCode, it.code)); }
@@ -2567,7 +2577,7 @@ function allCurrentStockRows(cnfFilterList, raw){
     });
   });
   if(raw){ rows._raw = true; return rows; }   // SAP vs physical comparison must use the stock exactly as the CNF entered it
-  return applyBilling_(rows);
+  return applyReturns_(applyBilling_(rows), cnfs);
 }
 
 /* ---------------- Render root ---------------- */
@@ -4455,6 +4465,7 @@ function EmailConfigScreen(){
         <button class="btn btn-ghost btn-sm" data-previewemail="${o.key}">👁 Preview</button>
         <button class="btn btn-dark btn-sm" data-tpltest="${o.key}">✉ Send Test</button>
         ${o.resetKey ? `<button class="btn btn-ghost btn-sm" data-tplreset="${o.resetKey}">↺ Reset wording</button>` : ''}
+        <button class="btn btn-primary btn-sm" data-saveemailcfg data-label="💾 Save wording">💾 Save wording</button>
       </div></div>`;
   const rule = (title, k, extra) => `<div style="padding:8px 0;border-top:1px solid var(--line);"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">${title}</div>
       <div style="display:flex;flex-wrap:wrap;"><span style="font-size:11px;width:34px;color:var(--ink-soft);">To:</span>${chk(k+'ToCnf','CNF')}${chk(k+'ToEmployees','Mapped employees')}</div>
@@ -4497,6 +4508,13 @@ function EmailConfigScreen(){
   </div>
 
   <div class="panel-card">
+    <h4>Who receives the pending-stock reminder</h4>
+    <p style="color:var(--ink-soft);font-size:12.5px;margin:0 0 10px;line-height:1.6;">Applies to the <b>Monday to Friday automatic reminder</b> and to the manual reminder in Email Dashboard. Choose how the saved <b>TO</b> and <b>CC</b> lists of each CNF are used. Click <b>Save</b> after changing.</p>
+    ${[['cnf_only','CNF only in To — everyone else in Cc','To = the first e-mail saved in the CNF\'s TO list (the CNF). All other TO e-mails and the CC list go in Cc.'],['mapping','Send as per mapping','To = the whole TO list, Cc = the CC list, exactly as saved in Employee Mapping.']].map(([v,t,d])=>`<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px;cursor:pointer;"><input type="radio" name="cfgMonRcpt" data-cfgradio="monRecipients" value="${v}" ${monRcptMode_(cfg)===v?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${t}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${d}</span></span></label>`).join('')}
+    <div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-saveemailcfg data-label="Save">Save</button></div>
+  </div>
+
+  <div class="panel-card">
     <h4>E-mail Templates</h4>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
       <input type="email" id="tplTestTo" value="${E(state.tplTestTo||'')}" placeholder="your@email — test mails are sent here" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
@@ -4506,7 +4524,7 @@ function EmailConfigScreen(){
       <button class="btn btn-dark btn-sm" data-sendertest="brevo">✉ Test Brevo only</button>
     </div>
     <div id="tplTestResult" style="margin:-6px 0 12px;font-family:var(--mono);font-size:12px;color:var(--ink-soft);"></div>
-    ${tpl({key:'mon', title:'Monday Pending Stock Reminder', when:'Sent every Monday 10:00 AM IST — goes to CNFs that have not submitted stock in the last 7 days (CNFs without an e-mail are skipped).', enabledKey:'monEnabled', dflt:true, subId:'cfgMonSubject', bodyId:'cfgMonBody', sub:mon.subject, body:mon.body, rows:11, ph:['CNF_NAME','CNF_CODE'], fmt:true, resetKey:'mon'})}
+    ${tpl({key:'mon', title:'Monday Pending Stock Reminder', when:'Sent automatically Monday to Friday 10:00 AM IST (nothing on Saturday / Sunday) — goes to CNFs that have not submitted stock in the last 7 days (CNFs without an e-mail are skipped).', enabledKey:'monEnabled', dflt:true, subId:'cfgMonSubject', bodyId:'cfgMonBody', sub:mon.subject, body:mon.body, rows:9, ph:['CNF_NAME','CNF_CODE','DEADLINE_LINE','PENALTY_LINE'], fmt:true, resetKey:'mon'})}
     ${tpl({key:'ageing', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Ageing / Near-Expiry Summary', when:'Right after a stock submission that has ageing, critical or expired items.', enabledKey:'ageingEnabled', subId:'cfgAgeingSubject', bodyId:'cfgAgeingBody', sub:cfg.ageingSubject, body:cfg.ageingBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
     ${tpl({key:'safety', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Safety Stock Breach', when:'Right after a stock submission that falls below the safety stock norm (internal — goes to mapped employees).', enabledKey:'safetyEnabled', subId:'cfgSafetySubject', bodyId:'cfgSafetyBody', sub:cfg.safetySubject, body:cfg.safetyBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT']})}
     ${tpl({key:'report', note:'Not sent automatically yet — this mail needs the Google Apps Script backend. Send reports from MIS → Email Dashboard instead.', title:'Full Submission Report', when:'Right after a Final submission, with the complete Excel report attached.', enabledKey:'reportEnabled', subId:'cfgReportSubject', bodyId:'cfgReportBody', sub:cfg.reportSubject, body:cfg.reportBody, rows:3, ph:['CNF_CODE','CNF_NAME','DATE','ITEM_COUNT','AGEING_COUNT']})}
@@ -4593,7 +4611,7 @@ function buildEmailPreview_(type){
   }
   if(type==='mon'){
     const nm = String(sampleCnf.name||'').replace(/^cnf\s+/i,'');
-    return {subject: val('cfgMonSubject') || MON_DEF_SUBJECT, bodyHtml: tplHtml_(val('cfgMonBody') || MON_DEF_BODY, {CNF_NAME:nm, CNF_CODE:String(sampleCnf.code)}), note:'Sample CNF shown.'};
+    return {subject: val('cfgMonSubject') || MON_DEF_SUBJECT, bodyHtml: tplHtml_(val('cfgMonBody') || MON_DEF_BODY, Object.assign({CNF_NAME:nm, CNF_CODE:String(sampleCnf.code)}, monDayVars_())), note:'Sample CNF shown.'};
   }
   if(type==='report'){
     const vars = {CNF_CODE: sampleCnf.code, CNF_NAME: sampleCnf.name, DATE: today, ITEM_COUNT: 24, AGEING_COUNT: 3};
@@ -6279,9 +6297,9 @@ function AdminAudit(){
 
 /* ================= MIS / BACK OFFICE PANEL ================= */
 function MisPanel(){
-  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['emaildash','Email Dashboard'],['mailrep','Email Report'],['export','Export Centre']];
-  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, emaildash:EmailDashboardScreen, mailrep:MailReportScreen, export:MisExport};
-  const noChrome = ['movement','messages','emaillog','emaildash','mailrep'];
+  const nav = [['overview','Overview'],['stock','Current Stock'],['fifo','FIFO / MFD Monitor'],['ageing','Ageing Analysis'],['safety','Safety Stock'],['movement','Movement & History'],['messages','Messages to CNFs'],['emaillog','Email Follow-up'],['emaildash','Email Dashboard'],['mailrep','Email Report'],['salesret','Sales Return'],['export','Export Centre']];
+  const screenMap = {overview:MisOverview, stock:MisStockTable, fifo:MisFifo, ageing:MisAgeing, safety:MisSafety, movement:MisMovement, messages:MessagingScreen, emaillog:EmailFollowUpScreen, emaildash:EmailDashboardScreen, mailrep:MailReportScreen, salesret:SalesReturnScreen, export:MisExport};
+  const noChrome = ['movement','messages','emaillog','emaildash','mailrep','salesret'];
   return `<div class="console">
     <div class="sidenav-overlay ${state.sideOpen?'open':''}" id="navOverlay"></div>
     <div class="sidenav ${state.sideOpen?'open':''}">
@@ -6931,11 +6949,12 @@ function MisExport(){
 
   ${SalesRegCard_()}
 
+  ${srtStepCard_()}
   <div class="panel-card">
     <h4>Approved / Pending Orders — Merged Report</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;">Same file format each CNF uploads for their own stock — <b>Plant</b>, <b>Material</b>, <b>Approved Order</b>, <b>Unpproved Order</b> columns — except this one covers every CNF at once (the <b>Plant</b> column on each row says which CNF it belongs to). Matching is by <b>Plant (CNF code) + Material</b>, ignoring the leading zeros SAP pads material codes with (<code>000000000000100342</code> = <code>100342</code>), and Approved/Pending come only from this file. This never touches the Google Sheet or anyone's actual submission — it only fills the Approved/Pending Order columns into a fresh copy of the same export "Export Filtered Stock" already produces, entirely in your browser, for you to save wherever you like. Nothing is uploaded to the server; close the tab and it's gone, same as any other export.</p>
     <input type="file" id="ordersUploadFile" accept=".xlsx,.xls" style="display:none;">
-    <button class="btn btn-primary" id="btnUploadOrders">⬆ Upload Approved/Pending Orders File</button>
+    <button class="btn btn-primary" id="btnUploadOrders" ${srtGateOpen_()?'':'disabled title="Do the Sales Return step first"'}>⬆ Upload Approved/Pending Orders File</button>${srtGateOpen_()?'':' <span style="font-size:12px;color:#b4620c;">Locked — do the Sales Return step above first.</span>'}
     <span id="ordersLoadedHint" style="margin-left:10px;font-family:var(--mono);font-size:12px;color:var(--wheat-dim);${state.pendingOrdersOverride?'':'display:none;'}">${state.pendingOrdersOverride?`✓ ${state.pendingOrdersOverride.count} row(s) loaded from ${state.pendingOrdersOverride.fileName}`:''}</span>
     <div id="ordersUploadProg" style="margin-top:14px;font-family:var(--mono);font-size:12px;color:var(--wheat-dim);display:none;"></div>
     ${state.pendingOrdersOverride ? `<button class="btn btn-primary" id="btnExportMergedOrders" style="margin-top:14px;">⬇ Export Report (Approved/Pending filled)</button>` : ''}
@@ -7224,7 +7243,7 @@ function edRecipients_(cnf){
   return {to: cnfTo.length ? to : [], cc, nMapped: new Set(mapped).size, cnfTo};
 }
 function edState_(){
-  if(!state.ed) state.ed = {types:{body:true, cmp:false, var:false}, combine:true, asLink:null, sel:null, confirm:false, running:false, prog:'', log:null, testTo:''};
+  if(!state.ed) state.ed = {types:{body:true, cmp:false, var:false, ret:false}, combine:true, asLink:null, sel:null, confirm:false, running:false, prog:'', log:null, testTo:''};
   if(!state.ed.log){ const l = lsGet('edRun'); state.ed.log = l && l.log ? l.log : []; state.ed.lastAt = l && l.at || ''; state.ed.runId = l && l.runId || ''; }
   return state.ed;
 }
@@ -7232,16 +7251,16 @@ function edState_(){
 function edRecentCodes_(){ const r = new Set(recentCnfCodes_().map(String)); return edCnfs_().map(c=>String(c.code)).filter(k=>r.has(k)); }
 function edRecentTodo_(){ return edRecentCodes_().filter(c=>!(state.edSkipSent!==false && edSentAt_(c))); }
 // Registry of what was already mailed: CNF + the submission it was based on + which reports → never auto-ticked again for the same report.
-function edSentKey_(code){ const ed = edState_(), sub = latestSubmissionFor(code); return String(code)+'|'+(sub?sub.date:'')+'|'+['body','cmp','var'].filter(k=>ed.types[k]).join('+')+(ed.combine?'c':'s'); }
+function edSentKey_(code){ const ed = edState_(), sub = latestSubmissionFor(code), rs = edRetOnly_() ? srtGet_() : null; return String(code)+'|'+(rs?('f'+rs.ts):(sub?sub.date:''))+'|'+['body','cmp','var','ret'].filter(k=>ed.types[k]).join('+')+(ed.combine?'c':'s'); }
 function edSentReg_(){ let r = null; try{ r = lsGet('edSent'); }catch(e){} return (r && typeof r==='object') ? r : {}; }
 // Also read the central e-mail report (all MIS/Admin browsers): a Sent, non-test Email Dashboard mail for this CNF after its latest stock submission,
 // for every report that is ticked now → "already sent", whoever sent it and from whichever computer.
 function edSentServer_(code){
   const rows = state.mailRep && state.mailRep.rows; if(!rows || !rows.length) return '';
-  const sub = latestSubmissionFor(code); if(!sub) return '';
-  const subTs = new Date(sub.timestamp || sub.date).getTime(); if(!subTs) return '';
-  const ed = edState_(), LAB = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report'};
-  const want = ['body','cmp','var'].filter(k=>ed.types[k]).map(k=>LAB[k]); if(!want.length) return '';
+  const sub = latestSubmissionFor(code), rs = edRetOnly_() ? srtGet_() : null; if(!sub && !rs) return '';
+  const subTs = rs ? Number(rs.ts)||0 : new Date(sub.timestamp || sub.date).getTime(); if(!subTs) return '';   // Sales Return mail alone: sent after the file was loaded
+  const ed = edState_(), LAB = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report', ret:'Sales Return Report'};
+  const want = ['body','cmp','var','ret'].filter(k=>ed.types[k]).map(k=>LAB[k]); if(!want.length) return '';
   const mine = rows.filter(r=>String(r.cnf_code)===String(code) && r.status==='Sent' && r.mode!=='Test' && /^Email Dashboard/.test(r.source||'') && new Date(r.ts).getTime() >= subTs);
   if(!want.every(l=>mine.some(r=>String(r.source).indexOf(l)>=0))) return '';
   return fmtIST_(mine.map(r=>r.ts).sort().slice(-1)[0]);
@@ -7252,11 +7271,13 @@ function edMarkSent_(code){
   const ks = Object.keys(r); if(ks.length>800) ks.slice(0, ks.length-800).forEach(k=>delete r[k]);
   try{ lsSet('edSent', r); }catch(e){}
 }
+function edRetOnly_(){ const t = edState_().types; return !!t.ret && !t.body && !t.cmp && !t.var; }   // Sales Return mail alone → CNFs that have returns (a stock submission is not needed)
 function edSelCodes_(){
   const ed = edState_(); if(ed.sel!==null) return ed.sel;
   const skip = c => state.edSkipSent!==false && !!edSentAt_(c);
   let base = null;
-  if(state.autoRecent!==false){ const r = edRecentCodes_(); if(r.length) base = r; }
+  if(edRetOnly_()) base = edCnfs_().map(c=>String(c.code)).filter(srtHasCnf_);
+  if(!edRetOnly_() && state.autoRecent!==false){ const r = edRecentCodes_(); if(r.length) base = r; }
   if(!base) base = edCnfs_().map(c=>String(c.code));
   return base.filter(c=>!skip(c));
 }
@@ -7264,12 +7285,19 @@ function edTargets_(){
   const ed = edState_();
   return edCnfs_().filter(c=>{
     const r = edRecipients_(c);
-    return r.to.length && latestSubmissionFor(c.code) && edSelCodes_().includes(String(c.code));
+    return r.to.length && (edRetOnly_() ? srtHasCnf_(c.code) : latestSubmissionFor(c.code)) && edSelCodes_().includes(String(c.code));
   });
 }
 function istStamp_(){
   const d = new Date();
   return fmtD(localDateISO(new Date(d.toLocaleString('en-US',{timeZone:'Asia/Kolkata'})))) + ' ' + d.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false}) + ' IST';
+}
+function edSrtCard_(){
+  const s = srtGet_(), ed = edState_(), need = !!ed.types.ret && !s;
+  if(!s && !need) return '';
+  return `<div class="panel-card" style="border-left:5px solid ${s?SRT_C.head:'#d9822b'};"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div style="min-width:240px;flex:1;font-size:12.5px;color:var(--ink-soft);line-height:1.6;"><b style="font-size:14px;color:var(--ink);">Sales Return</b> ${s ? `<span style="color:${SRT_C.head};font-weight:700;">loaded</span> — <b>${escapeHtml(s.fileName)}</b> · ${s.lines.length} lines · ${srtCnfCodes_().length} CNFs. Used in the Email Body Report (purple products + Sales Return card) and in the Sales Return Report.` : `<span style="color:#b4620c;font-weight:700;">not loaded</span> — the Sales Return Report has nothing to send until the SAP file is uploaded.`}</div>
+    <button class="btn btn-ghost btn-sm" data-misnav="salesret">${s?'Open Sales Return':'Upload file'}</button></div></div>`;
 }
 function edOrdersCard_(){
   const o = state.pendingOrdersOverride;
@@ -7284,7 +7312,7 @@ function edOrdersCard_(){
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <input type="file" id="edOrdFile" accept=".xlsx,.xls" style="display:none;">
-        <button class="btn btn-primary btn-sm" id="edOrdBtn">⬆ ${ok?'Upload new file':'Upload Approved/Pending file'}</button>
+        <button class="btn btn-primary btn-sm" id="edOrdBtn" ${srtGateOpen_()?'':'disabled title="Do the Sales Return step first"'}>⬆ ${ok?'Upload new file':'Upload Approved/Pending file'}</button>
         ${ok?'<button class="btn btn-ghost btn-sm" id="edOrdClear">Remove</button>':''}
       </div>
     </div>
@@ -7301,10 +7329,10 @@ function EmailDashboardScreen(){
   const rowsInfo = cnfs.map(c=>{
     const r = edRecipients_(c), sub = latestSubmissionFor(c.code);
     const lg = (ed.log||[]).find(x=>String(x.code)===String(c.code));
-    return {c, r, sub, ok: !!(r.to.length && sub), lg};
+    return {c, r, sub, ok: !!(r.to.length && (edRetOnly_() ? srtHasCnf_(c.code) : sub)), lg};
   });
   const targets = rowsInfo.filter(x=>x.ok && selSet.has(String(x.c.code)));
-  const nReports = ['body','cmp','var'].filter(k=>ed.types[k]).length;
+  const nReports = ['body','cmp','var','ret'].filter(k=>ed.types[k]).length;
   const nMails = targets.length * (ed.combine ? (nReports?1:0) : nReports);
   const chk = (id, key, label, sub) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;flex:1;min-width:210px;">
       <input type="checkbox" data-edtype="${key}" ${ed.types[key]?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">${label}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${sub}</span></span></label>`;
@@ -7317,6 +7345,8 @@ function EmailDashboardScreen(){
   };
   return `
   ${mailUsageCards_()}
+  ${exclNoticeCard_()}
+  ${srtStepCard_()}
   ${edOrdersCard_()}
   <div class="panel-card">
     <h4>Email Dashboard — CNF-wise Reports</h4>
@@ -7327,6 +7357,9 @@ function EmailDashboardScreen(){
       ${chk('', 'body', 'Email Body Report', 'CNF Current Stock & Ageing Status mail · attaches that CNF\'s own stock export Excel (orders filled if the Orders file is loaded)')}
       ${chk('', 'cmp', 'Comparison Report', `MFD comparison, ${fmtD(eff.from)} to ${fmtD(eff.to)} (period set in Export Centre) · attaches comparison Excel`)}
       ${chk('', 'var', 'Stock Gap Report', 'SAP vs physical mismatch with reasons · attaches mismatch Excel')}
+      <label style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;min-width:260px;flex:1 1 300px;background:${srtShowOn_()?'rgba(142,90,166,.12)':'transparent'};">
+        <input type="checkbox" id="srtShowChk" ${srtShowOn_()?'checked':''} style="margin-top:3px;"><span><b style="font-size:13px;">Show Sales Return in the Ageing &amp; Stock mail</b><br><span style="font-size:11.5px;color:var(--ink-soft);">Sales Return card, doc no. and purple product highlights inside the Email Body Report. Untick to hide them — returned kg stays deducted from the stock.</span></span></label>
+      ${chk('', 'ret', 'Sales Return Report', srtGet_() ? `Returns from the SAP file (${srtGet_().lines.length} lines) · products still in the CNF stock are highlighted · attaches the return Excel · send it alone to share only the return detail` : 'Upload the SAP sales return file in <b>Sales Return</b> first')}
     </div>
     <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;margin-bottom:6px;"><input type="checkbox" id="edAsLink" ${edAsLink_()?'checked':''}> Send the Excel as a <b>download link</b> inside the mail (untick to attach the file instead — works with Brevo, or a paid EmailJS plan)</label>
     <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="edCombine" ${ed.combine?'checked':''}> Send all selected reports together in one e-mail per CNF (untick = a separate e-mail for each report)</label>
@@ -7360,16 +7393,17 @@ function EmailDashboardScreen(){
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
       <input type="text" id="edTestTo" value="${escapeHtml(ed.testTo||'')}" placeholder="your@email — send a test copy here first" style="flex:1;min-width:220px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);">
-      <button class="btn btn-dark btn-sm" id="edTest" ${ed.running||!keysOk?'disabled':''}>✉ Send Test (1st CNF only)</button>
+      <button class="btn btn-dark btn-sm" id="edTest" ${ed.running||!keysOk||!srtGateOpen_()?'disabled':''}>✉ Send Test (1st CNF only)</button>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       ${ed.confirm ? `<button class="btn btn-primary" id="edSendAll" ${ed.running?'disabled':''}>✔ Confirm — send ${nMails} e-mail${nMails===1?'':'s'} now</button><button class="btn btn-ghost" id="edCancel">Cancel</button>`
-        : `<button class="btn btn-primary" id="edGo" ${ed.running||!keysOk||!nMails?'disabled':''}>🚀 Send to ${targets.length} CNF${targets.length===1?'':'s'} (${nMails} e-mail${nMails===1?'':'s'})</button>`}
+        : `<button class="btn btn-ghost" id="edPreviewBtn" ${ed.running||!nMails?'disabled':''}>👁 Preview</button> <button class="btn btn-primary" id="edGo" ${ed.running||!keysOk||!nMails||!srtGateOpen_()?'disabled':''}>🚀 Send to ${targets.length} CNF${targets.length===1?'':'s'} (${nMails} e-mail${nMails===1?'':'s'})</button>`}
       <span id="edProg" style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);">${escapeHtml(ed.prog||'')}</span>
       ${!ed.running && (ed.log||[]).some(l=>l.status==='Failed') ? `<div style="flex-basis:100%;margin-top:4px;background:#fdecea;border:1px solid #f1b9b2;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#8a1f11;line-height:1.55;"><b>Why it failed</b><br>${(ed.log||[]).filter(l=>l.status==='Failed').slice(0,5).map(l=>`${escapeHtml(l.name||'')} ${l.code?'('+escapeHtml(l.code)+')':''}: <span style="font-family:var(--mono);font-size:11.5px;">${escapeHtml(l.msg||'unknown error')}</span>`).join('<br>')}</div>` : ''}
     </div>
   </div>
   ${edTrackCard_()}
+  ${edPvPanel_()}
   ${monCard_()}
   ${(ed.log||[]).length ? `<div class="panel-card"><h4>Last Send Report <span style="font-family:var(--mono);font-weight:400;font-size:11px;color:var(--wheat-dim);">${escapeHtml(ed.lastAt||'')}</span></h4>
     <div class="tablewrap"><table class="dtable"><thead><tr><th>CNF</th><th>Reports</th><th>Attachments</th><th>Status</th></tr></thead><tbody>
@@ -7417,6 +7451,14 @@ async function edBuild_(cnf, types, ctx){
       sections.push(buildVarianceEmailHtml_(recs)); used.push('Stock Gap Report');
       const wb = await buildVarianceWorkbook_([code]);
       if(wb) await add(`${code}-stock-gap-report-${fmtD(todayISO())}.xlsx`, wb, 'Download Stock Gap Report (Excel)');
+    }
+  }
+  if(types.ret){
+    const rep = srtReport_([code]);
+    if(rep.lines.length){
+      sections.push(srtReportHtml_(cnf, rep)); used.push('Sales Return Report');
+      const wb = await srtWorkbook_(rep, `${cnf.name} (${code}) — ${rep.lines.length} return line${rep.lines.length!==1?'s':''}`);
+      await add(`${code}-sales-return-${fmtD(todayISO())}.xlsx`, wb, 'Download Sales Return Report (Excel)');
     }
   }
   return {sections, atts, used};
@@ -7580,11 +7622,22 @@ async function edSendMail_(cfg, params){
   }
   throw new Error('EmailJS could not send the mail. ' + (lastErr?lastErr.message:''));
 }
+function edLinkBtn_(u){ return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 16px 0;"><tr><td bgcolor="#17804a" style="border-radius:10px;background-color:#17804a;background-image:linear-gradient(135deg,#22a862,#116b3c);box-shadow:0 4px 10px rgba(17,107,60,.35);"><a href="${u.url}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:Calibri,Arial,sans-serif;font-size:15px;font-weight:bold;letter-spacing:.2px;color:#ffffff;text-decoration:none;border-radius:10px;border:1px solid #0f5f35;">&#11015;&nbsp;&nbsp;${escapeHtml(u.label)}</a></td></tr><tr><td style="font-family:Calibri,Arial,sans-serif;font-size:11.5px;color:#6b7785;padding-top:6px;">${escapeHtml(u.name)} &middot; ${u.kb} KB &middot; opens in Excel</td></tr></table>`; }
+function edBodyHtml_(g, b, linksHtml){
+  const E = escapeHtml, retOnly = g.ret && !g.body && !g.cmp && !g.var;
+  const intro = g.body ? (linksHtml ? 'Please download the detail report (Excel) using the button below, and find the summary under it' : 'Please find the attached file for the detail report') + (!linksHtml && !(b.atts||[]).length ? ' below' : '')
+    : retOnly ? 'Please find the Sales Return Report below' + (linksHtml ? '. The detailed Excel file can be downloaded using the button' : ((b.atts||[]).length ? ', with the detailed Excel file attached' : ''))
+    : 'Please find the '+E(b.used.join(' / '))+' below';
+  return `<div style="font-family:Calibri,Arial,sans-serif;font-size:13px;color:#1f2933;">` + ED_HEADER_NOTE + `<p style="margin:0 0 10px 0;">Dear Team,</p>`
+    + `<p style="margin:0 0 12px 0;">${intro}.</p>` + (linksHtml||'') + b.sections.join('<div style="height:14px;line-height:14px;">&nbsp;</div>') + ED_FOOTER + `</div>`;
+}
+function edSubjName_(g){ return g.body ? 'Stock & Ageing Report' : (edState_().combine && Object.keys(g).filter(k=>g[k]).length>1 ? 'Stock Reports' : ({cmp:'MFD Comparison Report', var:'Stock Gap Report', ret:'Sales Return Report'})[Object.keys(g).filter(k=>g[k])[0]] || 'Stock Reports'); }
 async function edRun_(testTo){
   const ed = edState_(), cfg = edCfgSend_();
   if(ed.running) return;
+  if(!srtGateOpen_()){ showToast(srtGateMsg_()); return; }
   const types = Object.assign({}, ed.types);
-  if(!types.body && !types.cmp && !types.var){ showToast('Select at least one report'); return; }
+  if(!types.body && !types.cmp && !types.var && !types.ret){ showToast('Select at least one report'); return; }
   if(!edKeysOk_(cfg)){ showToast('Set up the mail sender in Admin → Email Configuration first'); return; }
   let targets = edTargets_();
   if(testTo){ if(!parseEmails_(testTo).length){ showToast('Enter a valid test e-mail address'); return; } targets = targets.slice(0,1); }
@@ -7599,8 +7652,8 @@ async function edRun_(testTo){
     let histOk = true;
     if(types.cmp){ setProg('Loading submission data for the comparison…'); try{ histOk = await loadHistoryForReport(); }catch(e){ histOk = false; } }
     const ctx = {sel, eff, histOk};
-    const groups = ed.combine ? [types] : ['body','cmp','var'].filter(k=>types[k]).map(k=>({[k]:true}));
-    const TITLE = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report'};
+    const groups = ed.combine ? [types] : ['body','cmp','var','ret'].filter(k=>types[k]).map(k=>({[k]:true}));
+    const TITLE = {body:'Email Body Report', cmp:'Comparison Report', var:'Stock Gap Report', ret:'Sales Return Report'};
     let n = 0;
     for(const cnf of targets){
       n++;
@@ -7621,16 +7674,12 @@ async function edRun_(testTo){
                 const url = track ? `${fb}/functions/v1/dl?f=${encodeURIComponent(up.path).replace(/%2F/g,'/')}&c=${encodeURIComponent(code)}&n=${encodeURIComponent(cnf.name)}&r=${runId}` : up.url;
                 urls.push({name:a.name, label:a.label, url, kb:Math.max(1,Math.round(String(a.data).length*0.75/1024))});
               }
-              linksHtml = urls.map(u=>`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 16px 0;"><tr><td bgcolor="#17804a" style="border-radius:10px;background-color:#17804a;background-image:linear-gradient(135deg,#22a862,#116b3c);box-shadow:0 4px 10px rgba(17,107,60,.35);"><a href="${u.url}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:Calibri,Arial,sans-serif;font-size:15px;font-weight:bold;letter-spacing:.2px;color:#ffffff;text-decoration:none;border-radius:10px;border:1px solid #0f5f35;">&#11015;&nbsp;&nbsp;${escapeHtml(u.label)}</a></td></tr><tr><td style="font-family:Calibri,Arial,sans-serif;font-size:11.5px;color:#6b7785;padding-top:6px;">${escapeHtml(u.name)} &middot; ${u.kb} KB &middot; opens in Excel</td></tr></table>`).join('');
+              linksHtml = urls.map(edLinkBtn_).join('');
               if(track) linksHtml += `<img src="${fb}/functions/v1/dl?px=1&c=${encodeURIComponent(code)}&n=${encodeURIComponent(cnf.name)}&r=${runId}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px;">`;
               b.atts = [];
             }
-            const body = `<div style="font-family:Calibri,Arial,sans-serif;font-size:13px;color:#1f2933;">`
-              + ED_HEADER_NOTE + `<p style="margin:0 0 10px 0;">Dear Team,</p>`
-              + `<p style="margin:0 0 12px 0;">${g.body ? (linksHtml ? 'Please download the detail report (Excel) using the button below, and find the summary under it' : 'Please find the attached file for the detail report') : 'Please find the '+escapeHtml(b.used.join(' / '))+' below'}${g.body && !linksHtml && !b.atts.length ? ' below' : ''}.</p>`
-              + linksHtml + b.sections.join('<div style="height:14px;line-height:14px;">&nbsp;</div>')
-              + ED_FOOTER + `</div>`;
-            const subjName = g.body ? 'Stock & Ageing Report' : (ed.combine ? 'Stock Reports' : ({cmp:'MFD Comparison Report', var:'Stock Gap Report'})[Object.keys(g)[0]]);
+            const body = edBodyHtml_(g, b, linksHtml);
+            const subjName = edSubjName_(g);
             const p = {to_email: testTo ? parseEmails_(testTo).join(',') : rc.to.join(','), cc_email: testTo ? '' : rc.cc.join(','),
               subject: `${testTo?'[TEST] ':''}${mailSubject_(cnf, subjName)}`, html_body: body,
               from_name: ED_SENDER_NAME, reply_to: cfg.replyTo || cfg.senderEmail || 'mis.support@ganeshconsumer.com'};
@@ -7861,22 +7910,30 @@ function edTrackCard_(){
 /* ---------------- Monday pending-stock reminder ---------------- */
 // Who gets it: every Active CNF that has an e-mail in CNF Master and has NOT submitted stock in the last 7 days (today included).
 // A CNF with a blank e-mail is treated as inactive and is never tried. To / Cc = exactly what is saved for the CNF.
-// (The same rule runs on the server every Monday 10:00 IST — see supabase_monday_reminder.sql.)
+// (The same rule runs on the server Monday to Friday 10:00 IST — see supabase_monday_reminder.sql.)
 const MON_WINDOW_DAYS = 7;
 const MON_SUBJECT = 'Final Reminder: Pending Stock Submission – ₹10,000 Penalty';
 const MON_APP_URL = 'https://ganeshstockiq.github.io/ganesh-stock-iq/';
 function istDate_(d){ return new Date(d).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}); }   // YYYY-MM-DD in IST
+function monRcptMode_(cfg){ return ((cfg||state.emailConfig||{}).monRecipients==='mapping') ? 'mapping' : 'cnf_only'; }
+// 'cnf_only': the first TO e-mail (the CNF) stays in To, every other TO e-mail moves to Cc together with the saved CC list.  'mapping': as saved.
+function monApplyMode_(r){
+  if(monRcptMode_()==='mapping' || !r.to.length) return r;
+  const to = [r.to[0]], cc = [], seen = new Set(to);
+  r.to.slice(1).concat(r.cc).forEach(e=>{ if(!seen.has(e)){ seen.add(e); cc.push(e); } });
+  return Object.assign({}, r, {to, cc});
+}
 function monPending_(){
   const today = istDate_(new Date());
   const lim = istDate_(new Date(Date.now() - (MON_WINDOW_DAYS-1)*86400000));
   return edCnfs_().map(c=>{
-    const r = edRecipients_(c), sub = latestSubmissionFor(c.code);
+    const r = monApplyMode_(edRecipients_(c)), sub = latestSubmissionFor(c.code);
     const last = sub && sub.timestamp ? istDate_(sub.timestamp) : (sub && sub.date ? String(sub.date).slice(0,10) : '');
     return {c, r, last, pending: !last || last < lim, hasMail: r.to.length>0};
   });
 }
 const MON_DEF_SUBJECT = MON_SUBJECT;
-const MON_DEF_BODY = `Dear CNF {CNF_NAME} ({CNF_CODE}),
+const MON_DEF_BODY_OLD = `Dear CNF {CNF_NAME} ({CNF_CODE}),
 
 Your stock submission is still pending.
 
@@ -7885,7 +7942,21 @@ Your stock submission is still pending.
 Failure to submit by Tuesday will attract an **automatic penalty of ₹10,000**, processed on Wednesday. No further reminders will be issued.
 
 Please ensure compliance.`;
-function monTpl_(){ const c = state.emailConfig || {}; return {subject: String(c.monSubject||'').trim() || MON_DEF_SUBJECT, body: String(c.monBody||'').trim() || MON_DEF_BODY}; }
+const MON_DEF_BODY = `Your stock submission is still pending.
+
+{DEADLINE_LINE} Submit stock through the **[CNF Stock Audit Web App](${MON_APP_URL})** and ensure all MFD entries are accurate.
+
+{PENALTY_LINE}
+
+Please ensure compliance.`;
+// Day-aware wording (IST): Monday = tomorrow is the deadline, Tuesday = today, any later day = the deadline has passed, submit today.
+function monDayVars_(){
+  const dow = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'})).getDay();      // 0 Sun … 6 Sat
+  if(dow===1) return {DEADLINE_LINE:'**Tomorrow (Tuesday) is the final deadline.**', PENALTY_LINE:'Stock submission is mandatory under the stock reporting policy of the Company. If your stock is not submitted by Tuesday, an **automatic penalty of ₹10,000** will be levied and processed on Wednesday, in accordance with the policy. No further reminders will be issued.'};
+  if(dow===2) return {DEADLINE_LINE:'**Today (Tuesday) is the final deadline.**', PENALTY_LINE:'Stock submission is mandatory under the stock reporting policy of the Company. If your stock is not submitted today, an **automatic penalty of ₹10,000** will be levied and processed tomorrow (Wednesday), in accordance with the policy.'};
+  return {DEADLINE_LINE:'**The deadline has passed — submitting your stock today is mandatory.**', PENALTY_LINE:'As your stock has not been submitted within the deadline, an **automatic penalty of ₹10,000** will be levied in accordance with the stock reporting policy of the Company. Please submit your stock today without further delay.'};
+}
+function monTpl_(){ const c = state.emailConfig || {}; return {subject: String(c.monSubject||'').trim() || MON_DEF_SUBJECT, body: (()=>{ const b = String(c.monBody||'').trim(); return (!b || b===MON_DEF_BODY_OLD.trim()) ? MON_DEF_BODY : b; })()}; }
 // plain text -> mail HTML: blank line = new paragraph, **bold**, [text](link), {FILL_INS}
 function tplHtml_(text, vars){
   let t = escapeHtml(String(text||'').replace(/\r/g,''));
@@ -7896,7 +7967,7 @@ function tplHtml_(text, vars){
 function monBodyHtml_(cnf, override){
   const nm = String(cnf.name||'').trim().replace(/^cnf\s+/i,'');
   return `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933;">`
-    + ED_HEADER_NOTE + tplHtml_(override!=null ? override : monTpl_().body, {CNF_NAME:nm, CNF_CODE:String(cnf.code)}) + ED_FOOTER + `</div>`;
+    + ED_HEADER_NOTE + tplHtml_(override!=null ? override : monTpl_().body, Object.assign({CNF_NAME:nm, CNF_CODE:String(cnf.code)}, monDayVars_())) + ED_FOOTER + `</div>`;
 }
 function monCard_(){
   const ed = edState_(); if(!ed.mon) ed.mon = {confirm:false, running:false, prog:'', log:null, testTo:''};
@@ -7909,7 +7980,7 @@ function monCard_(){
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.6;">Subject: <b>${escapeHtml(monTpl_().subject)}</b> <span style="font-size:11.5px;">(edit the wording in Admin → Email Configuration)</span><br>
     Goes to every CNF that has <b>not submitted stock in the last ${MON_WINDOW_DAYS} days</b>. <b>To</b> and <b>Cc</b> = exactly what is saved for each CNF (CNF-wise import file) · the standard footer is added.
     A CNF with a <b>blank e-mail is treated as inactive</b> and is skipped.<br>
-    <b>Automatic:</b> the server sends this every <b>Monday at 10:00 AM IST</b> (one-time setup: <code>supabase_monday_reminder.sql</code>). The button below is for sending it manually (for example a test or a missed Monday).</p>
+    <b>Automatic:</b> the server sends this <b>Monday to Friday at 10:00 AM IST</b> (no automatic mail on Saturday / Sunday) to every CNF that is still pending; the wording changes with the day (one-time setup: <code>supabase_monday_reminder.sql</code>). The button below is for sending it manually (for example a test or a missed Monday).</p>
     ${(state.emailConfig||{}).monEnabled==='false' ? '<div style="background:#fff4e0;color:#8a5a00;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:10px;">⏸ The automatic Monday mail is switched <b>OFF</b> (Admin → Email Configuration). You can still send it manually below.</div>' : ''}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
       <div style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;"><div style="font-size:22px;font-weight:800;color:#c0392b;">${pend.length}</div><div style="font-size:11.5px;color:var(--ink-soft);">Will receive the reminder</div></div>
@@ -7929,7 +8000,7 @@ function monCard_(){
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
       ${m.confirm ? `<button class="btn btn-primary" id="monSendAll" ${m.running?'disabled':''}>✔ Confirm — send ${pend.length} reminder${pend.length===1?'':'s'} now</button><button class="btn btn-ghost" id="monCancel">Cancel</button>`
-        : `<button class="btn btn-primary" id="monGo" ${m.running||!keysOk||!pend.length?'disabled':''}>📨 Send reminder to ${pend.length} CNF${pend.length===1?'':'s'}</button>`}
+        : `<button class="btn btn-ghost" id="monPreview" ${m.running?'disabled':''}>👁 Preview</button><button class="btn btn-primary" id="monGo" ${m.running||!keysOk||!pend.length?'disabled':''}>📨 Send reminder to ${pend.length} CNF${pend.length===1?'':'s'}</button>`}
       <span id="monProg" style="font-family:var(--mono);font-size:12px;color:var(--ink-soft);">${escapeHtml(m.prog||'')}</span>
     </div>
   </div>`;
@@ -7961,17 +8032,95 @@ async function monRun_(testTo){
   m.prog = `Done — ${sent} sent, ${failed} failed${testTo?' (test)':''}.`;
   showToast(m.prog); render();
 }
+// Preview of what a send would do: pick ANY CNF, see the real mail in Desktop or Mobile view, with its To / Cc. Nothing is sent.
+function pvFrame_(html, view){   // placeholder only — the sandboxed frame is attached by pvMount_() after the page is drawn (the app strips frames from its own HTML on purpose)
+  const mob = view==='mobile';
+  return `<div id="edPvHost" style="display:flex;justify-content:center;background:${mob?'#e9edf2':'transparent'};border-radius:10px;padding:${mob?'14px 0':'0'};margin-top:8px;"></div>`;
+}
+function pvMount_(){
+  const host = document.getElementById('edPvHost'), pv = edState_().pv; if(!host || !pv || !pv.html || host.firstChild) return;
+  const mob = pv.view==='mobile', fr = document.createElement('iframe');
+  fr.id = 'edPvFrame'; fr.setAttribute('sandbox',''); fr.title = 'Mail preview';   // no scripts, no links followed — it only shows the mail
+  fr.style.cssText = `border:${mob?'8px solid #1f2933':'1px solid #d5d9de'};border-radius:${mob?'24px':'8px'};background:#fff;width:${mob?'390px':'100%'};max-width:100%;height:${mob?'640px':'580px'};`;
+  fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:14px 16px;background:#fff;font-family:Calibri,Arial,sans-serif;color:#222;}</style></head><body>' + pv.html + '</body></html>';
+  host.appendChild(fr);
+}
+function edPvPanel_(){
+  const pv = edState_().pv; if(!pv) return '';
+  const cur = (pv.rows||[]).find(x=>x.code===pv.sel) || (pv.rows||[])[0];
+  const rows = (pv.rows||[]).map(x=>`<tr${cur&&x.code===cur.code?' style="background:rgba(125,90,160,.12);"':''}><td style="white-space:nowrap;"><b>${escapeHtml(x.name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${escapeHtml(x.code)}</span></td>
+    <td style="font-size:12px;word-break:break-all;">${escapeHtml(x.to.join(', ')||'—')}</td><td style="font-size:12px;word-break:break-all;">${escapeHtml(x.cc.join(', ')||'—')}</td></tr>`).join('');
+  const seg = (v,l)=>`<button class="btn ${pv.view===v?'btn-primary':'btn-ghost'} btn-sm" data-pvview="${v}">${l}</button>`;
+  return `<div class="panel-card" id="edPvPanel" style="border:2px solid var(--wheat-dim);">
+    <h4>👁 Preview — ${escapeHtml(pv.title)} <button class="btn btn-ghost btn-sm" id="edPvClose" style="float:right;">✕ Close</button></h4>
+    <p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px;">Nothing is sent from here. ${escapeHtml(pv.note||'')}</p>
+    ${(pv.rows||[]).length ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+      <label style="font-size:12px;font-weight:700;">CNF</label>
+      <select id="edPvSel" style="min-width:240px;max-width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--line);">${(pv.rows||[]).map(x=>`<option value="${escapeHtml(x.code)}"${cur&&x.code===cur.code?' selected':''}>${escapeHtml(x.name)} · ${escapeHtml(x.code)}</option>`).join('')}</select>
+      <span style="display:inline-flex;gap:6px;">${seg('desktop','🖥 Desktop')}${seg('mobile','📱 Mobile')}</span>
+    </div>
+    ${cur ? `<div style="font-size:12px;line-height:1.7;margin-bottom:6px;"><b>To:</b> ${escapeHtml(cur.to.join(', ')||'—')}<br><b>Cc:</b> ${escapeHtml(cur.cc.join(', ')||'—')}<br><b>Subject:</b> ${escapeHtml(pv.subject||'')}</div>` : ''}` : ''}
+    ${pv.busy ? '<div style="padding:14px;color:var(--ink-soft);">Preparing the preview…</div>' : (pv.html ? pvFrame_(pv.html, pv.view) : '<div style="padding:14px;color:var(--ink-soft);">No CNF would receive this mail.</div>')}
+    ${(pv.rows||[]).length>1 ? `<details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">All recipients (${pv.rows.length} CNFs)</summary>
+      <div class="tablewrap" style="max-height:260px;overflow:auto;margin-top:6px;"><table class="dtable"><thead><tr><th>CNF</th><th>TO</th><th>CC</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : ''}
+  </div>`;
+}
+// build the mail shown for one CNF of the open preview
+async function pvLoad_(code){
+  const ed = edState_(), pv = ed.pv; if(!pv) return;
+  pv.sel = String(code); const c = (pv.list||[]).find(x=>String(x.code)===pv.sel); if(!c){ render(); return; }
+  pv.busy = true; render();
+  try{
+    if(pv.kind==='mon'){ pv.subject = monTpl_().subject; pv.html = monBodyHtml_(c); }
+    else{
+      const b = await edBuild_(c, pv.g, pv.ctx), g = pv.g;
+      pv.subject = mailSubject_(c, edSubjName_(g));
+      if(!b.sections.length) pv.html = `<div style="padding:16px;color:#52606d;font-family:Calibri,Arial,sans-serif;">Nothing to report for <b>${escapeHtml(c.name)}</b> — this CNF would be skipped (no data for the selected report).</div>`;
+      else{
+        let links = '', b2 = b;
+        if(edAsLink_() && b.atts.length){ links = b.atts.map(a=>edLinkBtn_({url:'#', label:a.label, name:a.name, kb:Math.max(1,Math.round(String(a.data).length*0.75/1024))})).join(''); b2 = Object.assign({}, b, {atts:[]}); }
+        pv.html = edBodyHtml_(g, b2, links);
+      }
+    }
+  }catch(e){ pv.html = `<div style="color:#c0392b;padding:14px;">Could not build the mail: ${escapeHtml((e&&e.message)||String(e))}</div>`; }
+  pv.busy = false; render();
+}
+async function monPreview_(){
+  const ed = edState_(), all = monPending_().filter(x=>x.hasMail), pendOnly = all.filter(x=>x.pending), list = pendOnly.length ? pendOnly : all;
+  ed.pv = {kind:'mon', view:'desktop', title:'Pending-stock reminder', note:(pendOnly.length ? '' : 'No CNF is pending right now — this shows how the reminder looks for any CNF. ') + `Recipients rule: ${monRcptMode_()==='mapping'?'as per mapping':'CNF only in To, everyone else in Cc'} (Admin → Email Configuration).`,
+    rows: list.map(x=>({name:x.c.name, code:String(x.c.code), to:x.r.to, cc:x.r.cc})), list: list.map(x=>x.c)};
+  if(list[0]) await pvLoad_(list[0].c.code); else render();
+  const el = document.getElementById('edPvPanel'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+async function edPreview_(){
+  const ed = edState_(), types = Object.assign({}, ed.types);
+  if(!types.body && !types.cmp && !types.var && !types.ret){ showToast('Select at least one report'); return; }
+  const targets = edTargets_(); if(!targets.length){ showToast('No CNF selected (needs a CNF e-mail and a stock submission)'); return; }
+  const g = ed.combine ? types : ['body','cmp','var','ret'].filter(k=>types[k]).map(k=>({[k]:true}))[0];
+  ed.pv = {kind:'ed', view:'desktop', busy:true, title:'Reports e-mail', rows:[]}; render();
+  let histOk = true; const sel = compareRange(), eff = effectiveCompareRange(sel);
+  if(types.cmp){ try{ histOk = await loadHistoryForReport(); }catch(e){ histOk = false; } }
+  ed.pv = {kind:'ed', view:'desktop', title:'Reports e-mail', note:'Choose any selected CNF — each CNF gets its own report.', g, ctx:{sel, eff, histOk}, list:targets,
+    rows: targets.map(c=>{ const r = edRecipients_(c); return {name:c.name, code:String(c.code), to:r.to, cc:r.cc}; })};
+  await pvLoad_(targets[0].code);
+  const el = document.getElementById('edPvPanel'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
 function bindMon_(){
   const ed = edState_(), m = ed.mon; if(!m) return;
   const tt = document.getElementById('monTestTo'); if(tt) tt.oninput = ()=>{ m.testTo = tt.value; };
   const t = document.getElementById('monTest'); if(t) t.onclick = ()=>monRun_(m.testTo||'');
   const g = document.getElementById('monGo'); if(g) g.onclick = ()=>{ m.confirm = true; render(); };
+  const mp = document.getElementById('monPreview'); if(mp) mp.onclick = ()=>monPreview_();
+  const pvs = document.getElementById('edPvSel'); if(pvs) pvs.onchange = ()=>pvLoad_(pvs.value);
+  document.querySelectorAll('[data-pvview]').forEach(b=>b.onclick = ()=>{ const pv = edState_().pv; if(pv){ pv.view = b.dataset.pvview; render(); } });
   const c = document.getElementById('monCancel'); if(c) c.onclick = ()=>{ m.confirm = false; render(); };
   const a = document.getElementById('monSendAll'); if(a) a.onclick = ()=>monRun_('');
 }
 function bindEmailDash_(){
   const ed = edState_();
   bindMon_();
+  pvMount_();
+  const srtShowChk = document.getElementById('srtShowChk'); if(srtShowChk) srtShowChk.onchange = ()=>{ lsSet('srtShow', srtShowChk.checked); const ed = edState_(); ed.confirm = false; render(); };
   document.querySelectorAll('[data-edtype]').forEach(el=>el.onchange = ()=>{ ed.types[el.dataset.edtype] = el.checked; ed.confirm = false; render(); });
   const al = document.getElementById('edAsLink'); if(al) al.onchange = ()=>{ ed.asLink = al.checked; ed.confirm = false; render(); };
   const cb = document.getElementById('edCombine'); if(cb) cb.onchange = ()=>{ ed.combine = cb.checked; ed.confirm = false; render(); };
@@ -8001,6 +8150,8 @@ function bindEmailDash_(){
   const oc = document.getElementById('edOrdClear'); if(oc) oc.onclick = ()=>{ state.pendingOrdersOverride = null; try{ localStorage.removeItem(ORD_KEY_); }catch(e){} render(); };
   const test = document.getElementById('edTest'); if(test) test.onclick = ()=>edRun_(ed.testTo || '');
   const go = document.getElementById('edGo'); if(go) go.onclick = ()=>{ ed.confirm = true; render(); };
+  const ep = document.getElementById('edPreviewBtn'); if(ep) ep.onclick = ()=>edPreview_();
+  const pc = document.getElementById('edPvClose'); if(pc) pc.onclick = ()=>{ ed.pv = null; render(); };
   const cancel = document.getElementById('edCancel'); if(cancel) cancel.onclick = ()=>{ ed.confirm = false; render(); };
   const trf = document.getElementById('edTrackRefresh'); if(trf) trf.onclick = ()=>edFetchTrack_();
   const sa = document.getElementById('edSendAll'); if(sa) sa.onclick = ()=>edRun_('');
@@ -8047,7 +8198,7 @@ async function broadcastReportsToAllCnfs(onProgress){
 // filled in automatically (KG − Approved − Pending), in every export.
 function buildMisExportRows(rows){
   const o = state.pendingOrdersOverride;
-  return o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows);
+  return srtDecorateExport_(o && o.lookup ? buildMergedOrdersExportRows(rows, o.lookup) : buildMisExportRowsBase_(rows), rows);
 }
 function buildMisExportRowsBase_(rows){
   const hasCorr_ = rows.some(r=>corrFor_(r.cnf.code, r.item)), hasBill_ = rows.some(r=>r.billingApplied);
@@ -8693,6 +8844,7 @@ function buildMisPivotSummaryRows(rows){
     ['',''],
     ['STOCK BY CNF (kg)',''],
     ...Object.entries(byCnf).sort((a,b)=>b[1]-a[1]).map(([cnf,kg])=>[cnf, kgFmt(kg)]),
+    ...srtSummaryRows_(rows),
   ];
   return out;
 }
@@ -8853,6 +9005,21 @@ function emailRows_(){
   return rows;
 }
 
+// Email Dashboard: always shows what is currently left out of the mails (so nobody is surprised), with a shortcut to add/remove
+function exclNoticeCard_(){
+  userExclSet_();
+  const cn = c=>((state.masters.cnfs||[]).find(x=>String(x.code)===String(c))||{}).name || c;
+  const t = USER_EXCL_.filter(x=>x.temp && x.cnf!=='ALL'), n = USER_EXCL_.length;
+  const byCnf = {}; t.forEach(x=>{ (byCnf[x.cnf] = byCnf[x.cnf]||[]).push(x); });
+  return `<div class="panel-card" style="border-left:5px solid #d9822b;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div><h4 style="margin:0 0 3px 0;">Excluded products ${t.length?`<span style="font-size:11px;font-weight:800;color:#b4620c;background:#d9822b1a;border:1px solid #d9822b66;border-radius:99px;padding:2px 10px;margin-left:6px;">${t.length} TEMPORARY</span>`:''}</h4>
+      <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.5;">${n?`${n} product${n===1?'':'s'} left out of the mails and reports${t.length?' — temporary ones come back automatically when that CNF submits fresh stock':''}.`:'Nothing excluded. If a CNF submitted stock that is not physically there, exclude it temporarily — it returns when the CNF re-submits.'}</div></div>
+      <button class="btn btn-ghost btn-sm" data-misnav="export">${n?'Manage exclusions':'Exclude a product'}</button>
+    </div>
+    ${t.length?`<div style="margin-top:8px;font-size:12px;line-height:1.7;">${Object.keys(byCnf).map(c=>`<b>${escapeHtml(cn(c))}</b> (${escapeHtml(String(c))}): ${byCnf[c].map(x=>escapeHtml(String(x.code))+' '+escapeHtml(x.name||'')).join(', ')}`).join('<br>')}</div>`:''}
+  </div>`;
+}
 function ExclusionCard_(){
   const cnfs = (state.masters.cnfs||[]).filter(c=>!isDemoCnf(c));
   const nm = c => (cnfs.find(x=>String(x.code)===String(c))||{}).name || c;
@@ -8860,8 +9027,10 @@ function ExclusionCard_(){
   return `<div class="panel-card">
     <h4>Exclude Products from Reports</h4>
     <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.5;">Product already audited or not relevant? Exclude it here and it is <b>left out of every report and export</b>, and stays excluded in every future report until you tick <b>Include</b> against it below — stock views, e-mail body reports, Comparison and Excel downloads. Choose <b>All CNFs</b> or one CNF, search by product code or name, and click <b>Exclude</b>. Reports refresh automatically. Tick <b>Include</b> against a product to bring it back.</p>
-    <div class="formgrid" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:end;">
+    <div style="background:rgba(217,130,43,.12);border:1px solid rgba(217,130,43,.4);border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.55;margin-bottom:10px;"><b>Temporary exclusion</b> — CNF submitted stock that is not physically there? Choose one CNF and <b>Temporary</b>: the product is left out of that CNF's e-mail body, reports and exports, and comes back <b>automatically as soon as that CNF submits fresh stock</b> (or tick Include any time).</div>
+    <div class="formgrid" style="grid-template-columns:minmax(220px,300px) minmax(180px,230px) 1fr;align-items:end;">
       <div class="fg"><label>Exclude for</label><select id="exScope"><option value="ALL">All CNFs</option>${cnfs.map(c=>`<option value="${escapeHtml(String(c.code))}">${escapeHtml(c.name)} (${escapeHtml(String(c.code))})</option>`).join('')}</select></div>
+      <div class="fg"><label>Type</label><select id="exMode"><option value="temp">Temporary (until CNF re-submits)</option><option value="perm">Permanent</option></select></div>
       <div class="fg"><label>Search product (code or name)</label><input type="text" id="exSearch" placeholder="e.g. 100748 or SPICES - COMBO" autocomplete="off"></div>
     </div>
     <div id="exResults" style="margin-top:8px;"></div>
@@ -8874,7 +9043,7 @@ function ExclusionCard_(){
       <tbody>${list.map((x,i)=>`<tr style="border-top:1px solid var(--line);">
         <td style="padding:6px 8px;font-family:var(--mono);">${escapeHtml(String(x.code))}</td><td style="padding:6px 8px;">${escapeHtml(x.name||'')}</td>
         <td style="padding:6px 8px;">${x.cnf==='ALL'?'<b>All CNFs</b>':escapeHtml(nm(x.cnf))+' ('+escapeHtml(String(x.cnf))+')'}</td>
-        <td style="padding:6px 8px;font-family:var(--mono);font-size:11.5px;">${escapeHtml(x.at||'')}</td>
+        <td style="padding:6px 8px;font-family:var(--mono);font-size:11.5px;">${escapeHtml(x.at||'')}${x.temp?' <span style="font-family:inherit;font-weight:800;font-size:10.5px;color:#b4620c;background:#d9822b1a;border:1px solid #d9822b66;border-radius:99px;padding:1px 8px;white-space:nowrap;">TEMPORARY</span>':''}</td>
         <td style="padding:6px 8px;text-align:right;"><label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-weight:600;"><input type="checkbox" data-exdel="${escapeHtml(String(x.cnf))}|${escapeHtml(String(x.code))}"> Include</label></td></tr>`).join('')}</tbody></table></div>`
       : `<div style="margin-top:8px;font-size:12.5px;color:var(--ink-soft);">No products excluded — every submitted product appears in the reports.</div>`}
   </div>${state.exViewOpen ? ExclViewModal_() : ''}`;
@@ -8945,12 +9114,12 @@ function bindExclusion_(){
     const hit = prods.filter(p=>String(p.code).toLowerCase().includes(t) || String(p.name||'').toLowerCase().includes(t)).slice(0,12);
     if(!hit.length){ box.innerHTML = '<div style="font-size:12.5px;color:var(--ink-soft);">No matching product'+(scope.value!=='ALL'?' in this CNF\'s latest submission':'')+'.</div>'; return; }
     hit.forEach(p=>{
-      const done = USER_EXCL_.some(x=>String(x.code)===String(p.code) && (x.cnf==='ALL' || x.cnf===scope.value));
+      const done = USER_EXCL_.some(x=>String(x.code)===String(p.code) && (x.cnf==='ALL' || x.cnf===scope.value));  // (mode picker sits beside the CNF picker)
       const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:space-between;padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:rgba(127,127,127,.08);color:inherit;';
       const lab = document.createElement('div'); lab.style.cssText='font-size:13px;min-width:0;';
       lab.innerHTML = '<b style="font-family:var(--mono);">'+escapeHtml(String(p.code))+'</b> &nbsp;'+escapeHtml(p.name||'')+' <span style="color:var(--ink-soft);font-size:11.5px;">· '+escapeHtml(p.category||'')+'</span>';
       const b = document.createElement('button'); b.type='button'; b.className = 'btn btn-sm ' + (done?'btn-ghost':'btn-primary'); b.textContent = done ? 'Already excluded' : 'Exclude'; b.disabled = done;
-      b.onclick = ()=>{ USER_EXCL_.push({code:String(p.code).trim(), name:p.name||'', cnf:scope.value, at:ddmmyyyy(localDateISO())}); exclChanged_(); };
+      b.onclick = ()=>{ const md = document.getElementById('exMode'), tmp = !!(md && md.value==='temp' && scope.value!=='ALL'); USER_EXCL_.push(Object.assign({code:String(p.code).trim(), name:p.name||'', cnf:scope.value, at:ddmmyyyy(localDateISO(new Date()))}, tmp ? {temp:true, subTs:newestSubTs_(scope.value)||Date.now()} : {})); exclChanged_(); };
       row.appendChild(lab); row.appendChild(b); box.appendChild(row);
     });
   };
@@ -9801,7 +9970,20 @@ function varianceCnfHtml_(recs, E, F){
   return h + `</table>`;
 }
 
-function billingSheets_(onlyCnf){
+function srtSheets_(onlyCnf){
+  const s = srtGet_(); if(!s || s.mode==='highlight') return [];
+  const ap = state.srtApplied || {}; let list = [];
+  Object.keys(ap).forEach(code=>{ if(onlyCnf && String(onlyCnf.code)!==code) return; list = list.concat(ap[code]); });
+  if(!list.length) return [];
+  list.sort((a,b)=>String(a.cnf.name).localeCompare(String(b.cnf.name)) || String(a.product.name).localeCompare(String(b.product.name)));
+  const r2 = n=>Math.round(n*100)/100, P = {bg:SRT_C.bg, fg:SRT_C.fg, bold:true};
+  const rows = list.map(o=>[o.cnf.name, o.cnf.code, o.product.code, o.product.name, o.product.category||'Other', r2(o.submitted), r2(o.applied), r2(o.submitted-o.applied), srtShort_(o.info.invs,8), o.info.dates.map(fmtD).join(', ')]);
+  return [{name:'Sales Return Deducted', title:'Sales Return — returned stock deducted from the CNF-submitted stock (SAP return file)', subtitle:`${s.fileName} · loaded ${s.at}`,
+    headers:['CNF Name','CNF Code','Product Code','Product Name','Category','Submitted by CNF (kg)','Returned & Deducted (kg)','Counted in Stock (kg)','Return SAP Doc No.','Return Entry Date'],
+    widths:[28,10,12,38,14,16,16,16,30,22], wrapCols:[8,9], styles:rows.map(()=>({5:P,6:P})), rows}];
+}
+function billingSheets_(onlyCnf){ return billingSheetsBase_(onlyCnf).concat(srtSheets_(onlyCnf)); }
+function billingSheetsBase_(onlyCnf){
   const reg = state.salesReg; if(!reg || !reg.apply) return [];
   let a = srAnalysis_(); if(!a) return [];
   // E-mail to one CNF: keep ONLY that CNF's lines (never another CNF's billing data)
@@ -9869,7 +10051,8 @@ function buildEmailStockHtmlRaw_(rows, mode){
     });
     return r;
   };
-  const CARD_TINT = {cnfs:'#dde5f0', total:'#e1e6ec', expired:'#f3d3cf', expiring:'#f9d9d5', critical:'#f1cfcf', ageing:'#fff3c4', normal:'#d6e8f5', fresh:'#d8f3e3'};
+  const CARD_TINT = {cnfs:'#dde5f0', total:'#e1e6ec', expired:'#f3d3cf', expiring:'#f9d9d5', critical:'#f1cfcf', ageing:'#fff3c4', normal:'#d6e8f5', fresh:'#d8f3e3', ret:'#e8daef'};
+  const srtA_ = srtShowOn_() ? srtAgg_(rows) : null;   // Sales Return: only when the uploaded SAP return file has products that are still in this stock
   // Status cards: a coloured name strip + a light body with the kg figure. Built as FLAT table rows
   // (no nested tables) so every mail client keeps the colours and the layout.
   const cardsHtml_ = ()=>{
@@ -9884,6 +10067,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
       {k:'fresh',   name:'Fresh',                col:EML_AGE_COL.fresh,     big:kg0(kgBy.fresh),       unit:'kg', l3:lines(cnt.fresh),       rule:`More than ${th.fresh}% left`},
     ];
     if(!hasN) cardsDef.splice(cardsDef.findIndex(c=>c.k==='normal'),1);   // Normal card is optional
+    if(srtA_) cardsDef.push({k:'ret', name:'Sales Return', col:[SRT_C.head,'#ffffff'], big:kg0(srtA_.kg), unit:'kg', l3:`${srtA_.nProducts} product${srtA_.nProducts===1?'':'s'}`, rule:'Deducted from stock'});
     const bd = 'border:2px solid #ffffff;';
     const row = fn=>'<tr>'+cardsDef.map(fn).join('')+'</tr>';
     return `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:8px 0;">`
@@ -9898,6 +10082,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     + corrNotesHtml_(rows, F)
     + salesNoteHtml_(F)
     + cardsHtml_()
+    + (srtShowOn_() ? srtBlockHtml_(rows, groups.length>1, F) : '')
     + (state.emailVar ? varianceEmailHtml_(varianceRecords_(rows), E, F, groups.length>1) : '')
     + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:2px 0 10px 0;"><tr>`
     + `<td bgcolor="#eef3f8" style="background:#eef3f8;color:#1f3a5f;border-left:4px solid #1f3a5f;padding:5px 9px;font-size:11px;${F}"><b>Left %</b> (shelf life left) = (Shelf life &minus; Days since MFD) &divide; Shelf life &times; 100</td>`
@@ -9909,14 +10094,15 @@ function buildEmailStockHtmlRaw_(rows, mode){
   const varAll_ = state.emailVar ? varianceRecords_(rows) : [];   // per-CNF mismatch tables only when the option is ticked
   if(mode==='summary'){
     const anyMissing_ = groups.some(g=>varMissingByCat_(varAll_, g.cnf.code).tot>0);
+    const srtBy_ = {}; if(srtShowOn_()) groups.forEach(g=>{ const a = srtAgg_(g.rows); if(a) srtBy_[g.cnf.code] = a; }); const anySrt_ = Object.keys(srtBy_).length>0;
     h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;">`
-      + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Ageing ▲','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}${anyMissing_?`<th style="${TH}background:#1b4f72;border-color:#1b4f72;">Stock Not Found @CNF</th>`:''}</tr>`;
+      + `<tr>${['CNF','Code','Stock Date','Total kg','Expired','Near Expiry','Ageing ▲','Ageing'].map(x=>`<th style="${TH}">${x}</th>`).join('')}${anyMissing_?`<th style="${TH}background:#1b4f72;border-color:#1b4f72;">Stock Not Found @CNF</th>`:''}${anySrt_?`<th style="${TH}background:${SRT_C.head};border-color:${SRT_C.head};">Sales Return (kg)</th>`:''}</tr>`;
     groups.forEach((g,i)=>{
       const bg = i%2 ? '#f4f6f8' : '#ffffff';
       const cell = (n,c)=> n>0 ? `<td bgcolor="${c[0]}" style="${TD}background:${c[0]};color:${c[1]};font-weight:bold;text-align:center;">${n}</td>` : `<td bgcolor="${bg}" style="${TD}text-align:center;color:#999;">0</td>`;
       h += `<tr bgcolor="${bg}"><td bgcolor="${bg}" style="${TD}font-weight:bold;">${E(g.cnf.name)}</td><td bgcolor="${bg}" style="${TD}">${E(g.cnf.code)}</td><td bgcolor="${bg}" style="${TD}">${E(fmtD(g.date))}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(g.kg)}</td>`
         + cell(g.c.expired,EML_AGE_COL.expired)+cell(g.c.expiring,EML_AGE_COL.expiring)+cell(g.c.critical,EML_AGE_COL.critical)+cell(g.c.ageing,EML_AGE_COL.ageing)
-        + (anyMissing_ ? (()=>{ const m = varMissingByCat_(varAll_, g.cnf.code); return m.tot>0 && m.entries.length ? `<td bgcolor="#d6eaf8" valign="top" style="${TD}background:#d6eaf8;color:#0b2b40;min-width:150px;">${emailCatTable_(m.entries, F, kgf, '#0b2b40', 11, kgf(m.tot)+' kg')}</td>` : `<td bgcolor="${bg}" style="${TD}text-align:center;color:#999;">&ndash;</td>`; })() : '') + `</tr>`;
+        + (anyMissing_ ? (()=>{ const m = varMissingByCat_(varAll_, g.cnf.code); return m.tot>0 && m.entries.length ? `<td bgcolor="#d6eaf8" valign="top" style="${TD}background:#d6eaf8;color:#0b2b40;min-width:150px;">${emailCatTable_(m.entries, F, kgf, '#0b2b40', 11, kgf(m.tot)+' kg')}</td>` : `<td bgcolor="${bg}" style="${TD}text-align:center;color:#999;">&ndash;</td>`; })() : '') + (anySrt_ ? (srtBy_[g.cnf.code] ? `<td bgcolor="${SRT_C.bg}" style="${TD}background:${SRT_C.bg};color:${SRT_C.fg};font-weight:bold;text-align:right;">${kgf(srtBy_[g.cnf.code].kg)}</td>` : `<td bgcolor="${bg}" style="${TD}text-align:center;color:#999;">&ndash;</td>`) : '') + `</tr>`;
     });
     return h + `</table></div>`;
   }
@@ -9956,7 +10142,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
     return t + `</tr></table>`;
   };
   shownGroups.forEach(g=>{
-    h += TBL + `<tr><td colspan="${span}" bgcolor="#2c3e50" style="background:#2c3e50;color:#ffffff;padding:6px 8px;font-size:13px;font-weight:bold;${F}">${E(g.cnf.name)} &middot; ${E(g.cnf.code)} &nbsp;|&nbsp; Stock Submission Date ${E(fmtD(g.date))} &nbsp;|&nbsp; ${E(stockSubmittedByText_(g.allRows&&g.allRows[0]&&g.allRows[0].sub))} &nbsp;|&nbsp; ${kgf(g.kg)} kg</td></tr></table>` + riskStrip_(g) + `<div style="height:4px;line-height:4px;font-size:2px;">&nbsp;</div>` + TBL + `<tr>${heads.map(x=>`<th style="${TH}">${E(x)}</th>`).join('')}</tr>`;
+    h += TBL + `<tr><td colspan="${span}" bgcolor="#2c3e50" style="background:#2c3e50;color:#ffffff;padding:6px 8px;font-size:13px;font-weight:bold;${F}">${E(g.cnf.name)} &middot; ${E(g.cnf.code)} &nbsp;|&nbsp; Stock Submission Date ${E(fmtD(g.date))} &nbsp;|&nbsp; ${E(stockSubmittedByText_(g.allRows&&g.allRows[0]&&g.allRows[0].sub))} &nbsp;|&nbsp; ${kgf(g.kg)} kg</td></tr></table>` + riskStrip_(g) + (groups.length>1 && srtShowOn_() ? `<div style="height:4px;line-height:4px;font-size:2px;">&nbsp;</div>` + srtBlockHtml_(g.allRows, false, F) : '') + `<div style="height:4px;line-height:4px;font-size:2px;">&nbsp;</div>` + TBL + `<tr>${heads.map(x=>`<th style="${TH}">${E(x)}</th>`).join('')}</tr>`;
     if(mode==='product'){
       const rank = {expired:6,expiring:5,critical:4,ageing:3,normal:2,fresh:1};
       const bp = {};
@@ -9966,7 +10152,8 @@ function buildEmailStockHtmlRaw_(rows, mode){
       Object.values(bp).sort((a,b)=>a.p.name.localeCompare(b.p.name)).forEach((o,i)=>{
         const bg = i%2 ? '#f4f6f8' : '#ffffff';
         const od = ordersFor_(g.cnf.code, o.p.code);
-        h += `<tr bgcolor="${bg}"><td bgcolor="${bg}" style="${TD}">${E(o.p.code)}</td><td bgcolor="${bg}" style="${TD}">${E(o.p.name)}</td><td bgcolor="${bg}" style="${TD}">${E(o.p.category)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(o.kg)}</td><td bgcolor="${bg}" style="${TD}text-align:center;">${o.n}</td>`
+        const rt2_ = srtShowOn_() ? srtInfo_(g.cnf.code, o.p.code, g.allRows && g.allRows[0] && g.allRows[0].sub) : null, PH = `background:${SRT_C.bg};color:${SRT_C.fg};font-weight:bold;`;
+        h += `<tr bgcolor="${bg}"><td bgcolor="${rt2_?SRT_C.bg:bg}" style="${TD}${rt2_?PH:''}">${E(o.p.code)}</td><td bgcolor="${rt2_?SRT_C.bg:bg}" style="${TD}${rt2_?PH:''}">${E(o.p.name)}${rt2_?`<br><span style="font-size:10px;font-weight:normal;color:${SRT_C.head};">&#8617; ${E(srtText_(rt2_))}</span>`:''}</td><td bgcolor="${bg}" style="${TD}">${E(o.p.category)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(o.kg)}</td><td bgcolor="${bg}" style="${TD}text-align:center;">${o.n}</td>`
           + pillTd(o.worst.label, EML_AGE_COL[o.worst.cls]||['#bdc3c7','#2c2c2c'])
           + `<td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.appr)}</td><td bgcolor="${bg}" style="${TD}text-align:right;">${kgf(od.pend)}</td>` + (()=>{ const T = totKg_(g.cnf,o.p.code,o.kg); return orderTd(orderToBeTaken_(T,od.appr,od.pend), null, 1, Math.abs(T-o.kg)>0.01 ? T : null); })() + `</tr>`;
       });
@@ -9979,6 +10166,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
       sortedB.forEach((r,i)=>{
         const bg = i%2 ? '#f4f6f8' : '#ffffff';
         const gi = grpInfo[r.product.code], first = !gi.seen; gi.seen = true;
+        const rt_ = srtShowOn_() ? srtInfo_(r.cnf.code, r.product.code, r.sub) : null;
         h += `<tr bgcolor="${bg}">` + cols.map(c=>{
           const v = c.get(r);
           if(c.pill) return pillTd(v, c.pill(r)||['#bdc3c7','#2c2c2c']);
@@ -9991,6 +10179,7 @@ function buildEmailStockHtmlRaw_(rows, mode){
           }
           if(c.order) return orderTd(v);
           const al = c.num||c.right ? 'text-align:right;' : c.center ? 'text-align:center;' : '';
+          if(rt_ && (c.k==='code'||c.k==='product')) return `<td bgcolor="${SRT_C.bg}" style="${TD}background:${SRT_C.bg};color:${SRT_C.fg};font-weight:bold;${al}">${E(v)}${c.k==='product' || !cols.some(x=>x.k==='product') ? `<br><span style="font-size:10px;font-weight:normal;color:${SRT_C.head};">&#8617; ${E(srtText_(rt_))}</span>` : ''}</td>`;
           return `<td bgcolor="${bg}" style="${TD}${al}">${E(c.num ? kgf(v) : v)}</td>`;
         }).join('') + '</tr>';
       });
@@ -10000,6 +10189,437 @@ function buildEmailStockHtmlRaw_(rows, mode){
   if(!shownGroups.length) h += `<div style="padding:8px;font-size:12px;color:#52606d;">No lines match the selected Ageing Statuses.</div>`;
   return '<style>@media only screen and (max-width:640px){.ecr,.ecn,.eck{display:block !important;width:100% !important;text-align:left !important;padding-left:0 !important;padding-right:0 !important;}.eck{padding-top:0 !important;}}</style>' + h + `</div>`;
 }
+/* ---------------- Sales Return (SAP): products the CNF still shows in stock although they were already returned ---------------- */
+// An SAP sales-return / credit-note file in ANY layout is read: the CNF-code, product-code, invoice, date and quantity columns are
+// detected from the file itself (and can be changed on the Sales Return screen). Product name and category always come from our own
+// Product Master. Nothing is deducted from stock — the product is only highlighted (purple) with the return detail, in reports and e-mails.
+const SRT_C = {bg:'#e8daef', tint:'#f4ecf7', fg:'#4a235a', head:'#6c3483', line:'#d9c3e3'};
+// ---- daily step: Sales Return file uploaded today, or "No sales return today" chosen — only then Approved/Pending upload and sending are open
+function srtStatus_(){
+  const today = istDate_(new Date()), s = state.srt===undefined ? (srtGet_(), state.srt) : state.srt;
+  if(s){ if(istDate_(s.ts)===today || s.confirmDay===today) return 'ok'; return 'stale'; }
+  const g = lsGet('srtGate'); return g && g.day===today ? 'none' : 'pending';
+}
+function srtGateOpen_(){ const k = srtStatus_(); return k==='ok' || k==='none'; }
+function srtGateMsg_(){ return srtStatus_()==='stale' ? 'The Sales Return file is from an earlier day — upload today\'s file, or confirm it, first.' : 'First upload today\'s Sales Return file, or choose “No sales return today”.'; }
+function srtStepCard_(){
+  const k = srtStatus_(), s = srtGet_(), ok = k==='ok'||k==='none';
+  const lab = k==='ok' ? `<b style="color:${SRT_C.head};">✔ Done</b> — ${escapeHtml(s.fileName)} · ${s.lines.length} lines · ${srtCnfCodes_().length} CNFs` : k==='none' ? '<b style="color:#1e8449;">✔ Done</b> — no sales return today' : k==='stale' ? `<b style="color:#b4620c;">Old file</b> — ${escapeHtml(s.fileName)} was loaded ${escapeHtml(s.at||'')}` : '<b style="color:#b4620c;">Pending</b> — not done today';
+  const o = state.pendingOrdersOverride;
+  return `<div class="panel-card" style="border-left:5px solid ${ok?'#1e8449':'#d9822b'};">
+    <h4 style="margin:0 0 8px;">Before you send or export — 2 steps</h4>
+    <div style="font-size:13px;line-height:1.7;">
+      <div><b>① Sales Return</b> &nbsp; ${lab}</div>
+      ${ok ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px;"><button class="btn btn-primary btn-sm" data-srtgo="1">⬆ Upload Sales Return file</button>${k==='stale'?`<button class="btn btn-ghost btn-sm" data-srtconfirm="1">Use this file again today</button>`:''}<button class="btn btn-ghost btn-sm" data-srtnone="1">No sales return today</button></div>`}
+      ${ok ? `<div style="margin:2px 0 4px;"><button class="btn btn-ghost btn-sm" data-srtgo="1">${k==='ok'?'Open Sales Return':'Upload a Sales Return file'}</button></div>` : ''}
+      <div style="${ok?'':'opacity:.55;'}"><b>② Approved / Pending Orders</b> &nbsp; ${ok ? (o ? `<b style="color:#1e8449;">✔ Done</b> — ${escapeHtml(o.fileName||'orders file')}` : '<b style="color:#b4620c;">Pending</b> — upload it below') : '<span style="color:var(--ink-soft);">Locked until step ① is done</span>'}</div>
+    </div></div>`;
+}
+const SRT_MOBILE_CSS_ = '<style>@media only screen and (max-width:640px){.ecr,.ecn,.eck{display:block !important;width:100% !important;text-align:left !important;padding-left:0 !important;padding-right:0 !important;}.eck{padding-top:0 !important;}}</style>';
+// Tick option (Email Dashboard): show the Sales Return card + purple highlights inside the Ageing & Stock mail. The deduction itself always stays.
+function srtShowOn_(){ const v = lsGet('srtShow'); return v!==false; }
+function srtGet_(){
+  if(state.srt===undefined){
+    state.srt = null;
+    const o = lsGet('salesRet'); if(o && Array.isArray(o.lines) && o.lines.length){ o.mode = o.mode==='highlight' ? 'highlight' : 'deduct'; state.srt = o; }
+  }
+  return state.srt;
+}
+function srtSave_(){
+  state.srtIdx = null;
+  if(!state.srt){ try{ localStorage.removeItem(LS_PREFIX+'salesRet'); }catch(e){} return true; }
+  return lsSetChecked('salesRet', state.srt);
+}
+function srtIdx_(){
+  const s = srtGet_(); if(!s) return null;
+  if(state.srtIdx && state.srtIdx.src===s.lines) return state.srtIdx;
+  const map = new Map(), byCnf = new Map();
+  s.lines.forEach(l=>{
+    const k = String(l.cnf)+'||'+normalizeMaterialCode(l.prod);
+    if(!map.has(k)) map.set(k, []); map.get(k).push(l);
+    const c = String(l.cnf); if(!byCnf.has(c)) byCnf.set(c, []); byCnf.get(c).push(l);
+  });
+  state.srtIdx = {src:s.lines, map, byCnf}; return state.srtIdx;
+}
+function srtHasCnf_(code){ const ix = srtIdx_(); return !!(ix && ix.byCnf.has(String(code))); }
+function srtCnfCodes_(){ const ix = srtIdx_(); return ix ? [...ix.byCnf.keys()] : []; }
+// Return detail for one CNF + product (null = no return). 'since' mode counts only returns dated on / after the CNF's stock date.
+function srtInfo_(cnfCode, prodCode, sub){
+  const ix = srtIdx_(); if(!ix) return null;
+  const use = ix.map.get(String(cnfCode)+'||'+normalizeMaterialCode(prodCode)); if(!use || !use.length) return null;   // every line of the uploaded file counts (matched by CNF code + product code)
+  const kg = use.reduce((t,l)=>t+l.kg,0); if(!(kg>0)) return null;
+  const invs = [], dates = [];
+  use.forEach(l=>{ if(l.inv && !invs.includes(l.inv)) invs.push(l.inv); if(l.date && !dates.includes(l.date)) dates.push(l.date); });
+  dates.sort();
+  return {kg, invs, dates, lines:use};
+}
+function srtShort_(arr, n){ n = n||4; return arr.length>n ? arr.slice(0,n).join(', ')+' +'+(arr.length-n)+' more' : arr.join(', '); }
+const srtKg_ = n=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+function srtText_(info){
+  return `Sales return ${srtKg_(info.kg)} kg${(srtGet_()||{}).mode==='highlight'?'':' deducted'}` + (info.invs.length ? ` · Doc ${srtShort_(info.invs,3)}` : '') + (info.dates.length ? ` · ${info.dates.length>1 ? fmtD(info.dates[0])+' to '+fmtD(info.dates[info.dates.length-1]) : fmtD(info.dates[0])}` : '');
+}
+// Deduct the returned kg from each CNF + product: oldest M.F.D. first (returns are mostly expired / damaged goods).
+// What was taken out is kept in state.srtApplied (per CNF) so the Sales Return card, block, sheet and report can show it.
+function applyReturns_(rows, cnfs){
+  const s = srtGet_(); state.srtApplied = state.srtApplied || {};
+  (cnfs||[]).forEach(c=>{ delete state.srtApplied[String(c.code)]; });
+  if(!s || s.mode==='highlight') return rows;
+  const groups = {}; rows.forEach(r=>{ (groups[r.cnf.code+'||'+normalizeMaterialCode(r.product.code)] = groups[r.cnf.code+'||'+normalizeMaterialCode(r.product.code)] || []).push(r); });
+  const repl = new Map();
+  Object.values(groups).forEach(g=>{
+    const info = srtInfo_(g[0].cnf.code, g[0].product.code, g[0].sub); if(!info) return;
+    let left = info.kg, applied = 0; const submitted = g.reduce((t,r)=>t+(Number(r.item.kgQty)||0),0);
+    g.slice().sort((a,b)=> String(a.item.mfd||'9999')<String(b.item.mfd||'9999') ? -1 : 1).forEach(r=>{
+      const kg0 = Number(r.item.kgQty)||0, take = Math.min(Math.max(left,0), kg0); left -= take; if(take<=0) return;
+      applied += take; const kg1 = Math.round((kg0-take)*1000)/1000;
+      if(kg1<=0.0005){ repl.set(r, null); return; }
+      const it = Object.assign({}, r.item, {kgQty:kg1, qty: kg0>0 ? Math.round(Number(r.item.qty)*kg1/kg0*1000)/1000 : r.item.qty, submittedKg: r.item.submittedKg!=null ? r.item.submittedKg : kg0, returnKg:take});
+      repl.set(r, Object.assign({}, r, {item:it, safetyStatus: safetyStatusFor(it, r.product)}));
+    });
+    if(applied>0.0005){ const c = String(g[0].cnf.code); (state.srtApplied[c] = state.srtApplied[c] || []).push({cnf:g[0].cnf, product:g[0].product, info, applied, submitted}); }
+  });
+  return rows.map(r=>repl.has(r) ? repl.get(r) : r).filter(Boolean);
+}
+// Summary over stock rows: each CNF + product counted once (a product with several batch lines is still one return).
+function srtAgg_(rows){
+  const s = srtGet_(); if(!s) return null;
+  let items = [];
+  if(s.mode==='highlight'){
+    const seen = new Map();
+    rows.forEach(r=>{ const k = String(r.cnf.code)+'||'+normalizeMaterialCode(r.product.code); if(seen.has(k)) return;
+      const info = srtInfo_(r.cnf.code, r.product.code, r.sub); if(info) seen.set(k, {cnf:r.cnf, product:r.product, info, applied:info.kg}); });
+    items = [...seen.values()];
+  }else{
+    const codes = new Set(rows.map(r=>String(r.cnf.code)));
+    codes.forEach(c=>((state.srtApplied||{})[c]||[]).forEach(e=>items.push({cnf:e.cnf, product:e.product, info:e.info, applied:e.applied})));
+    const cf = state.misFilters && state.misFilters.category; if(cf && cf!=='ALL') items = items.filter(o=>o.product.category===cf);
+  }
+  if(!items.length) return null;
+  const cats = {}; let kg = 0;
+  items.forEach(o=>{ const c = o.product.category || 'Other'; (cats[c] = cats[c] || {kg:0, items:[]}); cats[c].kg += o.applied; cats[c].items.push(o); kg += o.applied; });
+  return {items, kg, cats, nProducts:items.length, nCnfs:new Set(items.map(o=>String(o.cnf.code))).size};
+}
+// ---- file reading
+async function srtReadFile_(file){
+  if(typeof XLSX === 'undefined') throw new Error('Excel reader failed to load — check your internet connection and try again.');
+  const wb = XLSX.read(await readFileAsArrayBuffer(file), {type:'array', cellDates:false});
+  const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+  if(!raw.length) throw new Error('This file has no rows.');
+  let hi = 0;
+  for(let i=0;i<Math.min(raw.length,20);i++){ const filled = raw[i].filter(v=>String(v).trim()!=='').length; if(filled>=3){ hi = i; break; } }
+  const headers = raw[hi].map((h,i)=>String(h||'').trim() || ('Column '+(i+1)));
+  const rows = raw.slice(hi+1).filter(r=>r.some(v=>String(v).trim()!==''));
+  if(!rows.length) throw new Error('No data rows found under the heading row.');
+  return {headers, rows};
+}
+// Detect which column is which, by heading words AND by looking at the values (CNF codes / product codes we know).
+function srtGuess_(headers, rows){
+  const cnfSet = new Set((state.masters.cnfs||[]).map(c=>String(c.code).trim())), cnfTok = t=>{ if(cnfSet.has(t) || cnfSet.has(t.replace(/^0+/,''))) return true; const m = t.match(/^\s*(\d+)\b/); return !!(m && (cnfSet.has(m[1]) || cnfSet.has(m[1].replace(/^0+/,'')))); };   // a cell like "3108 C&F CHAPADANGA" counts by its leading code
+  const prodSet = new Set((state.masters.products||[]).map(p=>normalizeMaterialCode(p.code)));
+  const sample = rows.slice(0,400), n = headers.length, hit = [];
+  for(let c=0;c<n;c++){
+    let a=0, b=0, num=0, dt=0;
+    sample.forEach(r=>{ const v = r[c]; if(v===''||v==null) return; const t = String(v).trim();
+      if(cnfTok(t)) a++;
+      if(prodSet.has(normalizeMaterialCode(t))) b++;
+      if(typeof v==='number' || /^-?[\d,]+(\.\d+)?$/.test(t)) num++;
+      if(srIso_(v)) dt++; });
+    hit.push({a,b,num,dt});
+  }
+  const H = i=>String(headers[i]).toLowerCase();
+  const best = (score, skip)=>{ let bi=-1, bs=0; for(let c=0;c<n;c++){ if(skip && skip.includes(c)) continue; const s = score(c); if(s>bs){ bs=s; bi=c; } } return bi; };
+  const cnf = best(c=>hit[c].a*10 + (/plant|cnf|customer|bill|sold|ship|distributor|dealer|party/.test(H(c)) && hit[c].a>0 ? 5 : 0));
+  const prod = best(c=>hit[c].b*10 + (/material|item|product|sku|article/.test(H(c)) && /code|no|id/.test(H(c)) ? 5 : 0), [cnf]);
+  const used = [cnf, prod];
+  const inv = best(c=>(/purchasing\s*doc|credit\s*note|return\s*(inv|doc|no)|invoice\s*(no|num)|billing\s*doc|document\s*(no|num)|doc\.?\s*no|cn\s*no|sales\s*return/.test(H(c)) ? 10 : /invoice|document|billing|credit|ref|return/.test(H(c)) && !/date|type|amount|value/.test(H(c)) ? 4 : 0), used);
+  used.push(inv);
+  const date = best(c=>(/return\s*date|credit.*date|posting\s*date|invoice\s*date/.test(H(c)) ? 10 : /document\s*date|doc\.?\s*date/.test(H(c)) ? 6 : 0), used);   // SAP "Document Date" = the date the return document was raised
+  used.push(date);
+  let qty = best(c=>(/qty|quantity|weight/.test(H(c)) && /kg|kilo|weight/.test(H(c)) ? 10 : 0), used), unit = 'kg';
+  if(qty<0){ qty = best(c=>(/qty|quantity|pcs|units|nos/.test(H(c)) ? 6 : 0), used); unit = 'uom'; }
+  if(qty<0){ qty = best(c=>(hit[c].num > sample.length*0.6 ? 1 : 0), used); unit = 'uom'; }
+  used.push(qty);
+  const uom = best(c=>(/uom|unit|measure/.test(H(c)) ? 10 : 0), used);
+  const name = best(c=>(/desc|short\s*text|material\s*name|item\s*name|product\s*name|name/.test(H(c)) && !/customer|plant|cnf|party|bill|ship|sold/.test(H(c)) ? 5 : 0), used);
+  const reason = best(c=>(/reason|remark|cause|return\s*type/.test(H(c)) ? 5 : 0), used);
+  const canc = best(c=>(/cancel|deletion/.test(H(c)) ? 5 : 0), used);
+  return {cnf, prod, inv, date, qty, unit, uom, name, reason, canc};
+}
+// Turn rows + a column map into return lines (kg). CNFs not in our CNF Master are left out and counted.
+function srtBuild_(raw, map){
+  const cnfSet = new Set((state.masters.cnfs||[]).map(c=>String(c.code).trim()));
+  const prods = new Map((state.masters.products||[]).map(p=>[normalizeMaterialCode(p.code), p]));
+  const st = {rows:raw.rows.length, used:0, noCnf:0, noProd:0, noQty:0, cancelled:0, notMaster:0, assumedKg:0};
+  const lines = [], g = (r,i)=> i>=0 ? r[i] : '';
+  raw.rows.forEach(r=>{
+    if(map.canc>=0 && String(g(r,map.canc)).trim()!==''){ st.cancelled++; return; }
+    let cnf = String(g(r,map.cnf)).trim(); if(!cnfSet.has(cnf)){ const mm = cnf.match(/^\s*(\d+)\b/); if(mm) cnf = mm[1]; if(!cnfSet.has(cnf) && cnfSet.has(cnf.replace(/^0+/,''))) cnf = cnf.replace(/^0+/,''); }   // code is read from the cell; the CNF name always comes from our CNF Master
+    if(!cnf || !cnfSet.has(cnf)){ st.noCnf++; return; }
+    const pc = normalizeMaterialCode(g(r,map.prod)); if(!pc){ st.noProd++; return; }
+    const p = prods.get(pc);
+    let q = Number(String(g(r,map.qty)).replace(/,/g,'')); if(!isFinite(q) || q===0){ st.noQty++; return; }
+    q = Math.abs(q);
+    if(map.unit==='uom'){
+      const u = String(g(r,map.uom)||'').trim().toLowerCase();
+      if(/^(kg|kgs|kilo|kilogram)/.test(u) || !u){ if(!u) st.assumedKg++; }
+      else if(/^(g|gm|gms|gram)/.test(u)) q = q/1000;
+      else if(/bag|bg/.test(u) && p && p.bagToKg) q = q*Number(p.bagToKg);
+      else if(/pc|pcs|nos|each|ea|unit|pkt|packet/.test(u) && p && p.pcToKg) q = q*Number(p.pcToKg);
+      else st.assumedKg++;
+    }
+    if(!p) st.notMaster++;
+    lines.push({cnf, inv:String(g(r,map.inv)||'').trim(), date:srIso_(g(r,map.date)), prod:String(g(r,map.prod)).trim(), name:(p ? p.name : String(g(r,map.name)||'').trim()), cat:(p ? (p.category||'Other') : 'Other'), kg:Math.round(q*1000)/1000, reason:String(g(r,map.reason)||'').trim()});
+    st.used++;
+  });
+  return {lines, stats:st};
+}
+async function srtLoadFile_(file){
+  const raw = await srtReadFile_(file), map = srtGuess_(raw.headers, raw.rows);
+  state.srtRaw = raw; state.srtDraft = {fileName:file.name, map}; state.srtErr = '';
+  try{ return srtApplyMap_(file.name, raw, map, 'deduct'); }catch(e){ state.srtErr = (e&&e.message)||String(e); throw e; }
+}
+function srtApplyMap_(fileName, raw, map, mode){
+  if(map.cnf<0 || map.prod<0 || map.qty<0) throw new Error('Could not find the '+[map.cnf<0?'CNF code':'', map.prod<0?'Product code':'', map.qty<0?'Quantity':''].filter(Boolean).join(' / ')+' column — pick it from the list below.');
+  const b = srtBuild_(raw, map);
+  if(!b.lines.length) throw new Error('No usable return lines — check that the CNF code and Product code columns are chosen correctly below.');
+  lsSet('srtGate', null); state.srtDraft = null; state.srt = {fileName, at:istStamp_(), ts:Date.now(), mode:(mode==='highlight'?'highlight':'deduct'), headers:raw.headers, map, lines:b.lines, stats:b.stats};
+  const ok = srtSave_();
+  return {ok, n:b.lines.length};
+}
+// ---- report data for the dedicated Sales Return report (all lines of the CNF(s)) + e-mail / Excel
+function srtStockMap_(codes){   // stock exactly as the CNF submitted it (before any deduction)
+  const m = new Map();
+  allCurrentStockRows(codes==='ALL' ? 'ALL' : codes, true).forEach(r=>{ const k = String(r.cnf.code)+'||'+normalizeMaterialCode(r.product.code); m.set(k, (m.get(k)||0) + (Number(r.item.kgQty)||0)); });
+  return m;
+}
+function srtReport_(codes){
+  const s = srtGet_(); const ix = srtIdx_(); const empty = {lines:[], kg:0, nInv:0, nProd:0, dedKg:0, dedN:0, cats:{}};
+  if(!s || !ix) return empty;
+  const list = codes==='ALL' ? srtCnfCodes_() : codes.map(String), stock = srtStockMap_(codes), deduct = s.mode!=='highlight';
+  allCurrentStockRows(codes==='ALL' ? 'ALL' : codes);   // refreshes what was deducted
+  const ap = state.srtApplied || {}, appliedBy = new Map();
+  list.forEach(c=>(ap[c]||[]).forEach(e=>appliedBy.set(c+'||'+normalizeMaterialCode(e.product.code), e.applied)));
+  const cnfBy = new Map((state.masters.cnfs||[]).map(c=>[String(c.code), c]));
+  const out = [];
+  list.forEach(code=>{
+    const cnf = cnfBy.get(String(code)); if(!cnf) return;
+    (ix.byCnf.get(String(code))||[]).forEach(l=>{
+      const k = String(code)+'||'+normalizeMaterialCode(l.prod), stockKg = stock.get(k)||0;
+      out.push({cnf, inv:l.inv, date:l.date, prod:l.prod, name:l.name, cat:l.cat, kg:l.kg, stockKg, flagged: deduct ? appliedBy.has(k) : stockKg>0.0005, applied: deduct ? (appliedBy.get(k)||0) : 0, reason:l.reason});
+    });
+  });
+  out.sort((a,b)=> String(a.cnf.name).localeCompare(String(b.cnf.name)) || String(b.date).localeCompare(String(a.date)) || String(a.inv).localeCompare(String(b.inv)));
+  const cats = {}; let kg = 0, dedKg = 0; const invs = new Set(), prods = new Set(), ded = new Set();
+  out.forEach(o=>{ kg += o.kg; invs.add(o.cnf.code+'|'+o.inv); prods.add(o.cnf.code+'|'+o.prod);
+    const c = cats[o.cat||'Other'] || (cats[o.cat||'Other'] = {kg:0, prods:{}}); c.kg += o.kg; c.prods[o.name||o.prod] = (c.prods[o.name||o.prod]||0) + o.kg;
+    const pk = o.cnf.code+'|'+o.prod; if(o.flagged && !ded.has(pk)){ ded.add(pk); dedKg += deduct ? o.applied : o.kg; } });
+  return {lines:out, kg, nInv:invs.size, nProd:prods.size, dedKg, dedN:ded.size, cats, deduct};
+}
+function srtReportHtml_(cnf, rep){
+  const F = 'font-family:Calibri,Arial,sans-serif;', E = excelEsc_, K = srtKg_, C = SRT_C;
+  const TD = `border:1px solid ${C.line};padding:3px 7px;font-size:12px;color:#1f2933;${F}`;
+  const TH = `border:1px solid ${C.head};padding:5px 7px;font-size:12px;font-weight:bold;background:${C.head};color:#ffffff;text-align:left;${F}`;
+  const card = (name, big, unit, sub)=>`<td width="150" bgcolor="${C.bg}" align="center" style="background:${C.bg};color:${C.fg};border:2px solid #ffffff;padding:8px 10px;text-align:center;${F}"><div style="font-size:11px;font-weight:bold;color:${C.head};">${name}</div><div style="font-size:20px;font-weight:bold;color:${C.fg};">${big}${unit?` <span style="font-size:11px;font-weight:normal;">${unit}</span>`:''}</div><div style="font-size:11px;color:#3b4752;">${sub}</div></td>`;
+  let h = SRT_MOBILE_CSS_ + `<div style="${F}color:#1f2933;background:#ffffff;">`
+    + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;"><tr><td bgcolor="${C.head}" style="background:${C.head};color:#ffffff;padding:10px 12px;font-size:16px;font-weight:bold;${F}">Sales Return Report &mdash; ${E(cnf.name)} &middot; ${E(cnf.code)} <span style="font-size:11px;font-weight:normal;">&nbsp;|&nbsp; ${E(fmtD(todayISO()))}</span></td></tr></table>`
+    + `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:8px 0;"><tr>`
+    + card('Total Returned', K(rep.kg), 'kg', `${rep.lines.length} line${rep.lines.length===1?'':'s'}`)
+    + card('Return Docs', String(rep.nInv), '', 'return documents')
+    + card('Products', String(rep.nProd), '', 'returned')
+    + card(rep.deduct?'Deducted from Stock':'Still in CNF Stock', K(rep.dedKg), 'kg', `${rep.dedN} product${rep.dedN===1?'':'s'} &mdash; highlighted`)
+    + `</tr></table>`;
+  if(rep.dedN && rep.deduct) h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px 0;"><tr><td bgcolor="#fff4c2" style="background:#fff4c2;color:#5a4300;border-left:4px solid #e0a800;padding:6px 10px;font-size:12px;${F}"><b>Note:</b> ${rep.deduct?'The returned quantity is <b>deducted</b> from the stock you submitted in our reports.':'Products with a return are highlighted in purple.'}</td></tr></table>`;
+  { const cats = {}; Object.entries(rep.cats).forEach(([c,o])=>{ cats[c] = {kg:o.kg, entries:Object.entries(o.prods)}; });
+    h += srtCardsHtml_(cats, F, 8, 'all lines below', 'Sales Return', `${K(rep.kg)} kg &middot; ${rep.nProd} product${rep.nProd===1?'':'s'}`); }
+  h += `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;"><tr>${['Product / Return Doc','Return (kg)','Submitted (kg)','Status'].map((x,k)=>`<th style="${TH}${k===1||k===2?'text-align:right;':''}">${x}</th>`).join('')}</tr>`;
+  rep.lines.forEach((o,i)=>{
+    const bg = o.flagged ? C.bg : (i%2 ? '#f4f6f8' : '#ffffff'), fg = o.flagged ? C.fg : '#1f2933', wt = o.flagged ? 'font-weight:bold;' : '';
+    const td = (v,al)=>`<td bgcolor="${bg}" valign="top" style="${TD}background:${bg};color:${fg};${wt}${al||''}">${v}</td>`;
+    h += `<tr bgcolor="${bg}">${td(`${E(o.name)} <span style="font-weight:normal;color:#6b7785;">${E(o.prod)}</span><br><span style="font-size:10px;font-weight:normal;color:${o.flagged?C.head:'#6b7785'};">Doc ${E(o.inv)||'&ndash;'}${o.date?' &middot; '+E(fmtD(o.date)):''}</span>`)}${td(K(o.kg),'text-align:right;')}${td(o.stockKg>0?K(o.stockKg):'&ndash;','text-align:right;')}${td(o.flagged?(rep.deduct?'Deducted from stock':'Still in CNF stock'):'Not in CNF stock','text-align:center;')}</tr>`;
+  });
+  return h + `</table></div>`;
+}
+async function srtWorkbook_(rep, label, forAll){
+  const hasDate = rep.lines.some(o=>o.date), r2 = n=>Math.round(n*100)/100;
+  const head = (hasDate?['Return Entry Date']:[]).concat(['Return SAP Doc No.','CNF Name','CNF Code','Product Code','Product Name','Category','Return Qty (kg)','Stock Submitted by CNF (kg)','Status']);
+  const rows = rep.lines.map(o=>(hasDate?[o.date?fmtD(o.date):'']:[]).concat([o.inv, o.cnf.name, o.cnf.code, o.prod, o.name, o.cat, r2(o.kg), r2(o.stockKg), o.flagged?(rep.deduct?'Deducted from stock':'Still in CNF stock'):'Not in CNF stock']));
+  const summary = [['AT A GLANCE',''],['Total returned (kg)', r2(rep.kg)],['Return lines', rep.lines.length],['Return documents', rep.nInv],['Products returned', rep.nProd],
+    [rep.deduct?'Deducted from CNF stock (kg)':'Still shown in CNF stock (kg)', r2(rep.dedKg), {bg:SRT_C.bg, fg:SRT_C.fg, bold:true}],[rep.deduct?'Products deducted from stock':'Products still in CNF stock', rep.dedN, {bg:SRT_C.bg, fg:SRT_C.fg, bold:true}],['',''],['RETURN BY CATEGORY (kg)','']]
+    .concat(Object.entries(rep.cats).sort((a,b)=>b[1].kg-a[1].kg).map(([c,o])=>[c, r2(o.kg)]));
+  const cellStyleFn = (ri,ci)=> rep.lines[ri] && rep.lines[ri].flagged ? {bg:SRT_C.bg, fg:SRT_C.fg, bold:true} : null;
+  return buildXlsxWorkbook({title:'Sales Return Report', subtitle:label, headers:head, rows, summaryRows:summary, cellStyleFn, dataSheetName:'Sales Return', colWidths:(hasDate?[13]:[]).concat([18,26,10,14,38,16,16,26,22])});
+}
+// ---- inside the stock e-mail body: purple block (category → product breakup) + helpers
+// Category cards side by side (like the ageing boxes): header = category + kg, body = its products (biggest first, max `per`, the rest as "+N more").
+function srtCardsHtml_(cats, F, per, moreNote, title, totalTxt, compact){
+  const C = SRT_C, E = excelEsc_, K = srtKg_, bd = 'border:2px solid #ffffff;';
+  const list = Object.entries(cats).sort((a,b)=>b[1].kg-a[1].kg);
+  // The cards always fill the full width: as many columns as there are categories (max 4 per row, rows balanced), and a short last row stretches its cards.
+  const rowsN = Math.max(1, Math.ceil(list.length/4)), N = Math.max(1, Math.ceil(list.length/rowsN)), w = Math.floor(100/N);
+  let h = `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;table-layout:fixed;margin:2px 0 10px 0;">`
+    + `<tr><td colspan="${N}" bgcolor="${C.head}" style="background:${C.head};color:#ffffff;${bd}padding:6px 10px;font-size:13px;font-weight:bold;${F}">${title} &nbsp;<span style="font-weight:normal;font-size:12px;">${totalTxt}</span></td></tr>`;
+  for(let k=0;k<list.length;k+=N){
+    const chunk = list.slice(k,k+N), m = chunk.length, base = Math.floor(N/m), extra = N - base*m;
+    const span = i => base + (i<extra ? 1 : 0);
+    h += `<tr>` + chunk.map(([cat,o],i)=>`<td colspan="${span(i)}" width="${w*span(i)}%" bgcolor="${C.bg}" style="background:${C.bg};color:${C.fg};${bd}padding:4px 8px;font-size:12px;font-weight:bold;${F}">${E(cat)} &nbsp;<span style="font-weight:normal;font-size:11px;">${K(o.kg)} kg</span></td>`).join('') + `</tr><tr>`;
+    h += chunk.map(([cat,o],i)=>{
+      if(compact) return `<td colspan="${span(i)}" valign="middle" align="left" bgcolor="${C.tint}" style="background:${C.tint};color:${C.fg};${bd}padding:6px 8px;font-size:12px;${F}">${o.entries.length} product${o.entries.length===1?'':'s'}${o.nCnf?' &middot; '+o.nCnf+' CNF'+(o.nCnf===1?'':'s'):''}</td>`;
+      const e = o.entries.slice().sort((a,b)=>b[1]-a[1]), shown = e.slice(0,per), more = e.length-shown.length;
+      return `<td colspan="${span(i)}" valign="top" bgcolor="${C.tint}" style="background:${C.tint};color:${C.fg};${bd}padding:5px 8px;font-size:12px;${F}">${emailCatTable_(shown, F, K, C.fg)}${more>0?`<div style="font-size:10px;color:${C.head};padding-top:3px;">+${more} more product${more===1?'':'s'}${moreNote?' &mdash; '+moreNote:''}</div>`:''}</td>`;
+    }).join('') + `</tr>`;
+  }
+  return h + `</table>`;
+}
+function srtBlockHtml_(rows, multi, F){
+  const a = srtAgg_(rows); if(!a) return '';
+  const cats = {}; Object.entries(a.cats).forEach(([c,o])=>{ cats[c] = {kg:o.kg, entries:o.items.map(it=>[it.product.name, it.applied]), nCnf:new Set(o.items.map(it=>String(it.cnf.code))).size}; });
+  // The SAP return document(s) behind the numbers, so the reader can trace them
+  const invs = [], dts = []; a.items.forEach(it=>{ ((it.info&&it.info.invs)||[]).forEach(v=>{ if(v && !invs.includes(v)) invs.push(v); }); ((it.info&&it.info.dates)||[]).forEach(v=>{ if(v && !dts.includes(v)) dts.push(v); }); });
+  let docTxt = '';
+  if(invs.length){
+    docTxt = multi ? ` &middot; ${invs.length} return document${invs.length===1?'':'s'}`
+      : ` &middot; Return SAP Doc No. <b>${invs.slice(0,3).map(excelEsc_).join(', ')}${invs.length>3?' +'+(invs.length-3)+' more':''}</b>` + (dts.length ? ` &middot; Return Entry Date ${dts.slice().sort().map(fmtD).slice(0,2).join(', ')}` : '');
+  }
+  const tot = `${srtKg_(a.kg)} kg &middot; ${a.nProducts} product${a.nProducts===1?'':'s'}${multi ? ' &middot; '+a.nCnfs+' CNF'+(a.nCnfs===1?'':'s') : ''}${docTxt}`;
+  // one mail for many CNFs → only the category totals (the CNF-wise breakup is in each CNF's own mail / the Sales Return Report)
+  return srtCardsHtml_(cats, F, 6, 'see the Excel', 'Sales Return', tot, !!multi);
+}
+function srtSummaryRows_(rows){
+  const a = srtAgg_(rows); if(!a) return [];
+  const st = {bg:SRT_C.bg, fg:SRT_C.fg, bold:true}, r2 = n=>Math.round(n*100)/100;
+  const out = [['',''],['SALES RETURN — DEDUCTED FROM CNF STOCK (kg)',''],['Total returned (kg)', r2(a.kg), st],['Products', a.nProducts], ['CNFs', a.nCnfs]];
+  Object.entries(a.cats).sort((x,y)=>y[1].kg-x[1].kg).forEach(([c,o])=>out.push([c, r2(o.kg)]));
+  return out;
+}
+// Excel: the return columns sit right after Product Name (so they are seen at once) and the product cells are coloured purple
+function srtDecorateExport_(res, rows){
+  if(!srtGet_()) return res;
+  const ci = res.headers.indexOf('CNF Code'), pi = res.headers.indexOf('Product Code'), ni = res.headers.indexOf('Product Name');
+  if(ci<0 || pi<0 || ni<0) return res;
+  const subBy = {}; rows.forEach(r=>{ subBy[String(r.cnf.code).trim()] = r.sub; });
+  let any = false, anyDate = false;
+  const infos = res.dataRows.map(dr=>{ const c = String(dr[ci]).trim(), i = srtInfo_(c, dr[pi], subBy[c]); if(i){ any = true; if(i.dates.length) anyDate = true; } return i; });
+  if(!any) return res;
+  const pos = ni+1, seen = new Set(), add = anyDate ? 3 : 2;
+  const headers = res.headers.slice(); headers.splice(pos, 0, ...['Sales Return (kg)','Return SAP Doc No.'].concat(anyDate?['Return Entry Date']:[]));
+  const dataRows = res.dataRows.map((dr,i)=>{
+    const inf = infos[i], k = String(dr[ci]).trim()+'||'+normalizeMaterialCode(dr[pi]); let a = anyDate ? ['','',''] : ['',''];
+    if(inf && !seen.has(k)){ seen.add(k); a = [Math.round(inf.kg*100)/100, srtShort_(inf.invs,8)].concat(anyDate?[inf.dates.map(fmtD).join(', ')]:[]); }
+    const c = dr.slice(); c.splice(pos, 0, ...a); return c;
+  });
+  const base = res.cellStyleFn, sh = c=>c>=pos ? c+add : c;
+  const cellStyleFn = (ri, c, val)=> (infos[ri] && (c===pi || c===ni || (c>=pos && c<pos+add))) ? {bg:SRT_C.bg, fg:SRT_C.fg, bold:true} : (base ? base(ri, c>=pos+add ? c-add : c, val) : null);
+  return Object.assign({}, res, {headers, dataRows, cellStyleFn, statusColIndex: res.statusColIndex>=pos ? res.statusColIndex+add : res.statusColIndex, mergeSpans: (res.mergeSpans||[]).map(m=>Object.assign({}, m, {col: sh(m.col)}))});
+}
+
+/* ---------------- Sales Return screen (MIS) ---------------- */
+function srtFilterLines_(rep){
+  const q = String(state.srtQ||'').trim().toLowerCase(); if(!q) return rep.lines;
+  return rep.lines.filter(o=>[o.cnf.name, o.cnf.code, o.inv, o.prod, o.name, o.cat].join(' ').toLowerCase().includes(q));
+}
+function SalesReturnScreen(){
+  const s = srtGet_(), raw = state.srtRaw, Eh = escapeHtml;
+  const rep = s ? srtReport_('ALL') : null;
+  const sel = (id, label, cur, req)=>{
+    const hs = (raw && raw.headers) || (s && s.headers) || [];
+    return `<div class="fg"><label>${label}${req?' *':''}</label><select id="${id}" ${raw?'':'disabled'}><option value="-1">— none —</option>${hs.map((h,i)=>`<option value="${i}"${i===cur?' selected':''}>${Eh(h)}</option>`).join('')}</select></div>`;
+  };
+  const dr = state.srtDraft, m = s ? s.map : ((raw && dr && dr.map) || {}), hasMap = !!(s || (raw && dr));
+  const upCard = `<div class="panel-card" style="border-left:5px solid ${s?SRT_C.head:'#d9822b'};">
+    <h4>Sales Return (SAP) <span style="font-size:11px;font-weight:800;border-radius:99px;padding:3px 10px;margin-left:6px;${s?`color:${SRT_C.head};background:${SRT_C.bg};border:1px solid ${SRT_C.line};`:'color:#b4620c;background:#d9822b1a;border:1px solid #d9822b66;'}">${s?'LOADED':'NOT LOADED'}</span></h4>
+    <p style="color:var(--ink-soft);font-size:13px;margin-top:0;line-height:1.55;">Upload the SAP <b>sales return / credit note</b> export (any layout — the CNF code, product code, invoice, date and quantity columns are detected automatically). Product name and category come from our Product Master. Every line is matched by <b>CNF code + product code</b>. The returned quantity is <b>deducted from the CNF-submitted stock</b> (oldest M.F.D. first), so it is not counted under Fresh / Ageing / Expired or in Order To Be Taken — it shows only under <b style="color:${SRT_C.head};">Sales Return</b> (purple) with the invoice detail, in the stock report, the e-mail body and the Excel. The Sales Return card appears only when a return exists.</p>
+    <input type="file" id="srtFile" accept=".xlsx,.xls,.csv" style="display:none;">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="srtUpload">⬆ ${s?'Upload a new file':'Upload Sales Return file'}</button>
+      ${s?`<button class="btn btn-ghost" id="srtClear">Remove</button>`:`<button class="btn btn-ghost" data-srtnone="1">No sales return today</button>`}
+      <span id="srtMsg" style="font-size:12.5px;color:var(--ink-soft);"></span>
+    </div>
+    ${!s && hasMap ? `<div style="margin-top:10px;font-size:12.5px;color:var(--red);">${Eh(state.srtErr||'')}</div>` : ''}
+    ${s?`<div style="margin-top:10px;font-size:12.5px;line-height:1.7;"><b>${Eh(s.fileName)}</b> · loaded ${Eh(s.at||'')} · ${s.lines.length} return line${s.lines.length===1?'':'s'} · ${srtCnfCodes_().length} CNF${srtCnfCodes_().length===1?'':'s'} · ${srtKg_(rep.kg)} kg
+      ${s.stats?`<br><span style="color:var(--ink-soft);">Skipped: ${s.stats.noCnf} row${s.stats.noCnf===1?'':'s'} of a CNF not in the CNF Master${s.stats.cancelled?`, ${s.stats.cancelled} cancelled`:''}${s.stats.noQty?`, ${s.stats.noQty} without quantity`:''}${s.stats.noProd?`, ${s.stats.noProd} without product code`:''}${s.stats.notMaster?` · ${s.stats.notMaster} line${s.stats.notMaster===1?'':'s'} of a product not in the Product Master (shown as category Other)`:''}${s.stats.assumedKg?` · ${s.stats.assumedKg} line${s.stats.assumedKg===1?'':'s'} had no usable unit — read as kg`:''}.</span>`:''}</div>
+      `:''}
+    ${hasMap?`<details style="margin-top:10px;" ${raw && (m.cnf<0||m.prod<0||m.qty<0)?'open':''}><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Columns used — check, and change if a column was picked wrongly</summary>
+        <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:8px;">
+          ${sel('srtmCnf','CNF code',m.cnf,true)}${sel('srtmProd','Product code',m.prod,true)}${sel('srtmQty','Quantity',m.qty,true)}
+          <div class="fg"><label>Quantity is in</label><select id="srtmUnit" ${raw?'':'disabled'}><option value="kg"${m.unit==='kg'?' selected':''}>KG (use as it is)</option><option value="uom"${m.unit==='uom'?' selected':''}>Use the unit column (KG / G / BAG / PC)</option></select></div>
+          ${sel('srtmUom','Unit column',m.uom)}${sel('srtmInv','Return document no.',m.inv)}${sel('srtmDate','Return date',m.date)}${sel('srtmName','Product name (if not in master)',m.name)}${sel('srtmCanc','Cancelled flag (skip when filled)',m.canc)}
+        </div>
+        ${raw?`<button class="btn btn-dark btn-sm" id="srtmApply" style="margin-top:8px;">Apply these columns</button>`:`<div style="font-size:12px;color:var(--ink-soft);margin-top:6px;">To change a column, upload the file again (the file itself is not kept after a refresh — only the return lines).</div>`}
+      </details>
+      `:''}
+    ${s?`<div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:10px;">
+        <div class="fg"><label>What to do with the returned quantity</label><select id="srtMode"><option value="deduct"${s.mode!=='highlight'?' selected':''}>Deduct it from the CNF stock (recommended) — shown only under Sales Return</option><option value="highlight"${s.mode==='highlight'?' selected':''}>Only highlight — do not change the stock</option></select></div>
+      </div>`:''}
+  </div>`;
+  if(!s) return upCard;
+  const byCnf = {}; rep.lines.forEach(o=>{ const k = o.cnf.code; const g = byCnf[k] || (byCnf[k] = {cnf:o.cnf, n:0, kg:0, stillKg:0, stillN:new Set()}); g.n++; g.kg += o.kg; });
+  Object.keys(byCnf).forEach(k=>{ const g = byCnf[k]; ((state.srtApplied||{})[k]||[]).forEach(e=>{ g.stillKg += e.applied; g.stillN.add(e.product.code); }); if(s.mode==='highlight'){ g.stillKg = 0; g.stillN = new Set(); rep.lines.filter(o=>o.cnf.code===k && o.flagged).forEach(o=>{ g.stillKg += o.kg; g.stillN.add(o.prod); }); } });
+  const cnfList = Object.values(byCnf).sort((a,b)=>b.stillKg-a.stillKg || b.kg-a.kg);
+  const lc = rowsLimit_('srtCnf', cnfList), lines = srtFilterLines_(rep), ll = rowsLimit_('srtLines', lines);
+  const kpi = (l,v,u)=>`<div style="flex:1;min-width:140px;background:${SRT_C.tint};border:1px solid ${SRT_C.line};border-radius:10px;padding:10px 12px;"><div style="font-size:11px;font-weight:700;color:${SRT_C.head};">${l}</div><div style="font-size:20px;font-weight:800;color:${SRT_C.fg};">${v}${u?` <span style="font-size:12px;font-weight:600;">${u}</span>`:''}</div></div>`;
+  const pill = f=>f ? `<span style="font-size:11px;font-weight:800;border-radius:99px;padding:2px 9px;color:${SRT_C.fg};background:${SRT_C.bg};border:1px solid ${SRT_C.line};">${rep.deduct?'Deducted from stock':'Still in CNF stock'}</span>` : `<span style="font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;color:#1e8449;background:#d5f5e3;border:1px solid #a9dfbf;">Not in CNF stock</span>`;
+  return upCard + `
+  <div class="panel-card">
+    <h4>Impact on stock reports</h4>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">${kpi('Returned (all lines)',srtKg_(rep.kg),'kg')}${kpi(rep.deduct?'Deducted from CNF stock':'Still shown in CNF stock',srtKg_(rep.dedKg),'kg')}${kpi(rep.deduct?'Products deducted':'Products still in stock',String(rep.dedN),'')}${kpi('Return documents',String(rep.nInv),'')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="srtSend">✉ Send Sales Return mail to CNFs</button>
+      <button class="btn btn-ghost" id="srtXlsx">⬇ Download Excel (all CNFs)</button>
+    </div>
+    <p style="font-size:12px;color:var(--ink-soft);margin:8px 0 0;">“Send” opens the Email Dashboard with only the <b>Sales Return Report</b> ticked — use 👁 Preview there to see any CNF's mail in Desktop or Mobile view first. The stock report mail (Email Body Report) gets the Sales Return card and the purple lines automatically.</p>
+  </div>
+  <div class="panel-card">
+    <h4>CNF-wise Sales Return <span class="num">${cnfList.length}</span></h4>
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>CNF</th><th>Return lines</th><th>Returned (kg)</th><th>${rep.deduct?'Deducted from stock (kg)':'Still in CNF stock (kg)'}</th><th>${rep.deduct?'Products deducted':'Products still in stock'}</th></tr></thead><tbody>
+      ${lc.shown.map(g=>`<tr><td><b>${Eh(g.cnf.name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${Eh(String(g.cnf.code))}</span></td><td>${g.n}</td><td style="text-align:right;">${srtKg_(g.kg)}</td><td style="text-align:right;${g.stillKg?`background:${SRT_C.bg};color:${SRT_C.fg};font-weight:700;`:''}">${g.stillKg?srtKg_(g.stillKg):'–'}</td><td style="text-align:center;">${g.stillN.size||'–'}</td></tr>`).join('')}
+      ${rowsMore_('srtCnf', lc, 5)}
+    </tbody></table></div>
+  </div>
+  <div class="panel-card">
+    <h4>Return lines <span class="num">${lines.length}</span></h4>
+    <input type="text" id="srtSearch" value="${Eh(state.srtQ||'')}" placeholder="Search CNF, return doc, product…" style="width:100%;max-width:360px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);margin-bottom:8px;">
+    <div class="tablewrap"><table class="dtable"><thead><tr><th>Return Entry Date</th><th>Return SAP Doc No.</th><th>CNF</th><th>Product</th><th>Category</th><th>Return (kg)</th><th>Submitted (kg)</th><th>Status</th></tr></thead><tbody>
+      ${ll.shown.map(o=>`<tr${o.flagged?` style="background:rgba(142,90,166,.22);"`:''}><td style="white-space:nowrap;">${Eh(o.date?fmtD(o.date):'')}</td><td>${Eh(o.inv)}</td><td>${Eh(o.cnf.name)}</td><td><b>${Eh(o.name)}</b> <span style="font-family:var(--mono);font-size:11px;color:var(--wheat-dim);">${Eh(o.prod)}</span></td><td>${Eh(o.cat)}</td><td style="text-align:right;">${srtKg_(o.kg)}</td><td style="text-align:right;">${o.stockKg>0?srtKg_(o.stockKg):'–'}</td><td>${pill(o.flagged)}</td></tr>`).join('') || '<tr><td colspan="8" style="text-align:center;padding:16px;">No lines match.</td></tr>'}
+      ${rowsMore_('srtLines', ll, 8)}
+    </tbody></table></div>
+  </div>`;
+}
+function srtMapFromUi_(){
+  const g = id=>{ const e = document.getElementById(id); return e ? Number(e.value) : -1; };
+  return {cnf:g('srtmCnf'), prod:g('srtmProd'), qty:g('srtmQty'), unit:(document.getElementById('srtmUnit')||{}).value||'kg', uom:g('srtmUom'), inv:g('srtmInv'), date:g('srtmDate'), name:g('srtmName'), canc:g('srtmCanc'), reason:(state.srt&&state.srt.map&&state.srt.map.reason)!=null ? state.srt.map.reason : -1};
+}
+function bindSalesRet_(){
+  const up = document.getElementById('srtUpload'), f = document.getElementById('srtFile'), msg = document.getElementById('srtMsg');
+  if(up && f){
+    up.onclick = ()=>f.click();
+    f.onchange = async ()=>{
+      const file = f.files[0]; f.value = ''; if(!file) return;
+      if(msg) msg.textContent = 'Reading file…';
+      try{ const r = await srtLoadFile_(file); showToast(`✓ Sales Return loaded — ${r.n} line${r.n===1?'':'s'}${r.ok?'':' (kept for this session only — browser storage is full)'}`); render(); }
+      catch(e){ if(state.srtRaw && !state.srt){ render(); } else if(msg) msg.innerHTML = '<span style="color:var(--red);">'+escapeHtml((e&&e.message)||'Could not read that file')+'</span>'; }
+    };
+  }
+  const clr = document.getElementById('srtClear'); if(clr) clr.onclick = ()=>{ state.srt = null; state.srtRaw = null; srtSave_(); render(); };
+  const ap = document.getElementById('srtmApply'); if(ap) ap.onclick = ()=>{
+    const cur = state.srt || state.srtDraft, mp = srtMapFromUi_();
+    try{ srtApplyMap_(cur.fileName, state.srtRaw, mp, state.srt ? state.srt.mode : 'deduct'); showToast('✓ Columns applied'); render(); }
+    catch(e){ if(state.srtDraft) state.srtDraft.map = mp; state.srtErr = (e&&e.message)||'Could not apply'; showToast(state.srtErr); render(); }
+  };
+  document.querySelectorAll('[data-srtgo]').forEach(b=>b.onclick = ()=>{ state.misScreen = 'salesret'; render(); });
+  document.querySelectorAll('[data-srtnone]').forEach(b=>b.onclick = ()=>{ state.srt = null; state.srtRaw = null; state.srtDraft = null; srtSave_(); lsSet('srtGate', {day:istDate_(new Date())}); showToast('Noted — no sales return today'); render(); });
+  document.querySelectorAll('[data-srtconfirm]').forEach(b=>b.onclick = ()=>{ if(state.srt){ state.srt.confirmDay = istDate_(new Date()); srtSave_(); } render(); });
+  const md = document.getElementById('srtMode'); if(md) md.onchange = ()=>{ state.srt.mode = md.value; srtSave_(); render(); };
+  const se = document.getElementById('srtSearch'); if(se) se.oninput = ()=>{ state.srtQ = se.value; state.rowLim = Object.assign({}, state.rowLim, {srtLines:50}); const pos = se.selectionStart; render(); const n = document.getElementById('srtSearch'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } };
+  const sx = document.getElementById('srtXlsx'); if(sx) sx.onclick = async ()=>{
+    sx.disabled = true; try{ const rep = srtReport_('ALL'); await downloadRealXlsx(`sales-return-all-cnfs-${fmtD(todayISO())}`, await srtWorkbook_(rep, `All CNFs — ${rep.lines.length} return lines`)); }catch(e){ showToast('Could not build the Excel: '+((e&&e.message)||e)); } sx.disabled = false;
+  };
+  const sd = document.getElementById('srtSend'); if(sd) sd.onclick = async ()=>{
+    const ed = edState_(); ed.types = {body:false, cmp:false, var:false, ret:true}; ed.sel = null; ed.confirm = false; ed.pv = null;
+    state.misScreen = 'emaildash'; render();
+    try{ await Promise.all([loadEmailConfig(), loadEmployeeMappings()]); }catch(e){} render(); if(state.misScreen==='emaildash'){ edFetchTrack_(); }
+  };
+}
+
 /* ---------------- Email Body Report — MFD Comparison (paste-ready) ---------------- */
 function dmyText_(t){ return String(t==null?'':t).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3-$2-$1'); }
 // Plain-language names for each comparison finding. wrong:true = an MFD / stock entry that is probably incorrect.
@@ -11581,7 +12201,7 @@ function bindGlobal(){
       else showToast(want ? '✓ Saved — the token is stored on the server, MIS and Admin need not enter it again' : '✓ Email configuration saved');
       state.mailRep = null;
     }catch(e){ showToast('Could not save — check connection'); }
-    all.forEach(b=>{ b.disabled = false; b.textContent = 'Save Email Configuration'; });
+    all.forEach(b=>{ b.disabled = false; b.textContent = b.dataset.label || 'Save Email Configuration'; });
     render();
   });
   document.querySelectorAll('[data-tpltest]').forEach(btn=>btn.onclick = ()=>tplTest_(btn.dataset.tpltest, btn));
@@ -12206,6 +12826,7 @@ function bindGlobal(){
   bindSubmitterFix_();
   bindCorrection_();
   bindSalesReg_();
+  bindSalesRet_();
   bindEmailReport_();
   bindVarianceReport_();
   bindCmpEmail_();
