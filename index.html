@@ -1142,7 +1142,7 @@ function lsSet(key, value){ try{ localStorage.setItem(LS_PREFIX+key, JSON.string
 // staying on stale code until they happen to hard-refresh. This works no
 // matter where the file is hosted (GitHub Pages, S3, etc.) since it reads
 // its own URL rather than a hardcoded host.
-const APP_VERSION = '2026-12-30.244';
+const APP_VERSION = '2026-12-31.245';
 
 // Called right after login for every role — "sync" for DATA (masters/
 // submissions) already happens automatically on login via forceSyncMasters();
@@ -7610,7 +7610,8 @@ function fitForEmailJs_(params){
 }
 async function edSendMail_(cfg, params){
   if(cfg.manualVia==='brevo'){                                    // Admin chose "Brevo" for manual mails
-    if(!cfg.brevoToken) throw new Error('Brevo is selected but the Mail secret token is not set (Admin → Email Configuration)');
+    if(!cfg.brevoToken){ try{ await loadEmailConfig(); cfg = edCfg_(); }catch(e){} }     // auto-fix: re-read the saved config from the server once
+    if(!cfg.brevoToken) throw new Error('Brevo is selected, but the Mail secret token is not saved on the server. Admin: open Admin → Email Configuration, unlock the token field, paste the MAIL_TOKEN and click Save once.');
     await edSendBrevo_(cfg, params); return 'Brevo';
   }
   const accs = edAccounts_(cfg);
@@ -12255,6 +12256,7 @@ function bindGlobal(){
     state.emailConfig.overdueEnabled = 'false';   // the old daily overdue mail is replaced by the Monday Pending Stock Reminder
     all.forEach(b=>{ b.disabled = true; b.textContent = 'Saving…'; });
     try{
+      if(!state.emailConfig.brevoToken){ try{ const keep = JSON.parse(JSON.stringify(state.emailConfig)); await loadEmailConfig(); const srv = (state.emailConfig||{}).brevoToken; state.emailConfig = keep; if(srv){ state.emailConfig.brevoToken = state.emailConfig.trackToken = srv; } }catch(e){} }   // a blank field never wipes a token the server already holds
       const want = state.emailConfig.brevoToken || '';
       await saveEmailConfigToServer(state.emailConfig);
       try{ await loadEmailConfig(); }catch(e){}                           // read it back: prove the server really holds it
